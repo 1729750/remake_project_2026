@@ -7291,6 +7291,8 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 103eea38d1d4429dbb97d2f0a7659daf, type: 2}
   - {fileID: 11400000, guid: 6029ab442b794ef7866049d9928ea30a, type: 2}
   - {fileID: 11400000, guid: ac045211727241178adc0367a0bf875e, type: 2}
+  - {fileID: 11400000, guid: 61d87e85d99e4285a404bebb9bbe43da, type: 2}
+  - {fileID: 11400000, guid: 51cbf35ceda742f08fe8cc183bb6562d, type: 2}
   weakEnemyCandidates:
   - {fileID: 11400000, guid: 4b9d9461917d106439aae1d968b5cae1, type: 2}
   - {fileID: 11400000, guid: 390d4275b6c8de043beef5f796305ea7, type: 2}

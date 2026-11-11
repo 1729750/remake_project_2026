@@ -54,6 +54,11 @@ public class RewardManager : MonoBehaviour
         .ToArray();
     // cost:cooldown 분배가 1:2 경향을 띄도록, 예산 1당 이 확률로 cooldown 쪽에 배분한다.
     private const float CooldownAllocationChance = 2f / 3f;
+    // Continuous 효과 강화 시 쿨다운 증가 상한. 지속형 카드는 쿨다운 = 효과 유지 기간이라 쿨다운 증가가
+    // 대가(큐 슬롯 점유·재사용 지연)이자 이득(유지 기간 연장)이기도 하다 — 그래서 상한을 두고, 넘치는
+    // 예산은 전부 코스트로 받는다. EffectPrices.json의 지속형 가격은 "코스트 + 쿨다운×0.5"가 예전(전부
+    // 코스트로 받던 때)의 예산과 같아지도록 맞춰져 있다(쿨다운 1을 대가 0.5로 친다).
+    private const int MaxContinuousCooldownIncrease = 2;
     // Instant/Continuous를 둘 다 지원하는 effectType이 강화 후보로 뽑혔을 때, 이 확률로 Continuous를
     // 고른다(나머지는 Instant). 한쪽만 지원하면 이 확률과 무관하게 그 하나로 고정된다.
     private const float ContinuousChance = 0.5f;
@@ -260,13 +265,11 @@ public class RewardManager : MonoBehaviour
         int priceMagnitude = effect.DoesntUseMagnitude ? 1 : magnitude;
         int budget = Mathf.RoundToInt(priceInfo.price * Mathf.Abs(priceMagnitude));
 
-        // Continuous 카드에서 쿨다운이 늘면 버프/방어가 큐에 머무는 기간이 길어지는 "이득"이라 대가가
-        // 될 수 없다 — 예산 전부를 코스트로 받는다. Instant(공격 등)는 쿨다운 증가가 시전 시간이
-        // 길어져 상대가 반응하기 쉬워지는 실제 대가이므로 기존처럼 코스트/쿨다운에 나눠 받는다.
-        if (appliedCategory == EffectCategory.Continuous)
-            return new CardUpgrade(cardEffect, budget, 0);
-
-        (int costUnits, int cooldownUnits) = DistributeBudget(budget);
+        // Instant(공격 등)는 쿨다운 증가가 시전 시간이 길어져 상대가 반응하기 쉬워지는 실제 대가이므로
+        // 코스트/쿨다운에 제한 없이 나눠 받는다. Continuous는 쿨다운 증가가 유지 기간 연장(이득)이기도
+        // 해서 MaxContinuousCooldownIncrease까지만 쿨다운으로 받고 나머지는 코스트로 받는다.
+        int maxCooldownUnits = appliedCategory == EffectCategory.Continuous ? MaxContinuousCooldownIncrease : int.MaxValue;
+        (int costUnits, int cooldownUnits) = DistributeBudget(budget, maxCooldownUnits);
         return new CardUpgrade(cardEffect, costUnits, cooldownUnits);
     }
 
@@ -328,7 +331,8 @@ public class RewardManager : MonoBehaviour
     // 있다. 음수면 for문이 그냥 0번 돌아 아무 일도 없는 것처럼 되어버리므로, isNegative 플래그로 부호만
     // 정규화(양수로 뒤집기)한 뒤 기존 루프를 그대로 재사용한다 — 즉 |budget| 단위로 같은 방향(cost/cooldown
     // 감소)만큼 배분된다.
-    private static (int costUnits, int cooldownUnits) DistributeBudget(int budget)
+    // maxCooldownUnits: cooldown 쪽으로 배분될 수 있는 최대치(넘치는 몫은 cost로 간다).
+    private static (int costUnits, int cooldownUnits) DistributeBudget(int budget, int maxCooldownUnits)
     {
         bool isNegative = budget < 0;
         if (isNegative) budget = -budget;
@@ -337,7 +341,7 @@ public class RewardManager : MonoBehaviour
         int cooldownUnits = 0;
         for (int i = 0; i < budget; i++)
         {
-            if (UnityEngine.Random.value < CooldownAllocationChance)
+            if (cooldownUnits < maxCooldownUnits && UnityEngine.Random.value < CooldownAllocationChance)
                 cooldownUnits++;
             else
                 costUnits++;

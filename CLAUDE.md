@@ -12,6 +12,14 @@ There is no CLI build, lint, or test pipeline in this repo — it's driven entir
 - There are no `.asmdef` files at all; every script compiles into the default `Assembly-CSharp`.
 - A custom editor tool exists at `Assets/Editor/CardPrefabSetup.cs` (`Tools > Add Card Text Boxes` menu item) that regenerates the card prefab's text child objects. **Its `PrefabPath` constant still points at the old `Assets/resources/preFabs/Card.prefab` location** — the asset now lives at `Assets/preFabs/Card.prefab` (see restructuring note below), so this tool needs its path fixed before it will run.
 
+## Balance simulator (`Tools/BalanceSim`)
+
+A headless .NET 10 console app that runs AI-vs-AI battles without Unity. It links the real effect/card/hand/queue/enemy-AI code from `Assets/scripts` and reads card/enemy `.asset` YAML directly. Only `CharacterManager`/`BattleManager` are hand-ported copies under `Tools/BalanceSim/Sim/`, so **keep those in sync when you change combat rules there**. Run from `Tools/BalanceSim`:
+- `dotnet run -c Release -- matrix [N] [nameFilter]`: player start deck (Default + Offensive AI as player stand-ins) vs every enemy asset.
+- `dotnet run -c Release -- ai [N] [aiFilter]`: AI-personality matchups using the same deck on both sides (filter keeps pairs where either side matches).
+- `dotnet run -c Release -- tune [N]`: binary-search HP for the deck variants in `Program.TrialSpecs()`.
+- `dotnet run -c Release -- exp [N]`: card-stat what-if experiments (in-memory only).
+
 ## Unity MCP integration
 
 `.mcp.json` wires up the `mcp-unity` MCP server (from the `com.gamelovers.mcp-unity` package under `Library/PackageCache`), which lets Claude Code interact with the live Unity Editor (scene state, assets, console, etc.) directly rather than only editing files on disk.

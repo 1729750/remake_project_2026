@@ -15,6 +15,12 @@ public class RewardDisplay : MonoBehaviour
     private TMP_Text _cooltimeText;
     private bool _selected;
     private List<EffectType> _pendingPopupEffects;
+    // 강화 후보(SetUpgrade)의 카테고리 배경. CardType 순서(Instant, Continuous)로 인덱싱한다 — CardVisual의
+    // cardTypeBackgrounds와 같은 규칙. 비어 있는 칸은 배경을 띄우지 않는다.
+    [SerializeField] private Sprite[] upgradeCategoryBackgrounds = new Sprite[2];
+    // 배경을 그릴 SpriteRenderer. 프리팹에 "CategoryBackground"라는 자식이 있으면 그걸 쓰고(위치/크기를
+    // 에디터에서 조정할 수 있게), 없으면 RewardSprite와 같은 자리·레이어에 한 칸 아래 순서로 만든다.
+    private SpriteRenderer _categoryBackground;
     // RewardManager가 SetPopupManager로 넘겨준 자신의 팝업 인스턴스(씬 전역 static Instance 대신).
     private PopupManager _popupManager;
 
@@ -30,6 +36,10 @@ public class RewardDisplay : MonoBehaviour
         _highlight.SetActive(false);
 
         _rewardSprite = transform.Find("RewardSprite").GetComponent<SpriteRenderer>();
+        _categoryBackground = transform.Find("CategoryBackground")?.GetComponent<SpriteRenderer>();
+        if (_categoryBackground == null)
+            _categoryBackground = CreateCategoryBackground();
+        _categoryBackground.enabled = false;
         _rewardText = transform.Find("RewardText").GetComponent<TMP_Text>();
 
         _costRoot = transform.Find("cost").gameObject;
@@ -47,6 +57,7 @@ public class RewardDisplay : MonoBehaviour
     {
         _rewardText.text = "";
         _rewardSprite.sprite = null;
+        SetCategoryBackground(null);
         ClearEffect();
         _pendingPopupEffects = null;
         RefreshPopupVisibility();
@@ -83,12 +94,37 @@ public class RewardDisplay : MonoBehaviour
             _effectDisplay.SetLocalPosition(Vector3.zero);
         }
 
+        SetCategoryBackground(cardEffect.GetAppliedCategory() == EffectCategory.Continuous ? CardType.Continuous : CardType.Instant);
+
         SetCostCooldownActive(true);
         _costText.text = FormatDelta(upgrade.costDelta);
         _cooltimeText.text = FormatDelta(upgrade.cooldownDelta);
 
         _pendingPopupEffects = new List<EffectType> { cardEffect.GetEffect().GetEffectType() };
         RefreshPopupVisibility();
+    }
+
+    // null이면 배경을 숨긴다. 해당 CardType 칸의 스프라이트가 비어 있어도 숨긴다.
+    private void SetCategoryBackground(CardType? cardType)
+    {
+        if (_categoryBackground == null) return;
+        int index = cardType.HasValue ? (int)cardType.Value : -1;
+        Sprite sprite = upgradeCategoryBackgrounds != null && index >= 0 && index < upgradeCategoryBackgrounds.Length
+            ? upgradeCategoryBackgrounds[index]
+            : null;
+        _categoryBackground.sprite = sprite;
+        _categoryBackground.enabled = sprite != null;
+    }
+
+    private SpriteRenderer CreateCategoryBackground()
+    {
+        var go = new GameObject("CategoryBackground");
+        go.transform.SetParent(transform, false);
+        go.transform.localPosition = _rewardSprite.transform.localPosition;
+        var renderer = go.AddComponent<SpriteRenderer>();
+        renderer.sortingLayerID = _rewardSprite.sortingLayerID;
+        renderer.sortingOrder = _rewardSprite.sortingOrder - 1;
+        return renderer;
     }
 
     private static string FormatDelta(int delta) => delta > 0 ? $"+{delta}" : delta.ToString();

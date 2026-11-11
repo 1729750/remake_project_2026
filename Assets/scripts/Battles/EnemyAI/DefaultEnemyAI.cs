@@ -13,6 +13,12 @@ using UnityEngine;
 //   혼자서는 의미 없는 "짧고 강한" 버프는 곧 떨어질 공격이 있을 때만 쓴다.
 // - 막을 카드가 없는데 이번 턴 종료에 큰 피해가 떨어지면, 턴이 끝나갈 때 방어 자세를 취한다.
 // - 곧 큰 공격이 오는데 막을 카드를 아직 못 내면, 그 카드를 낼 코스트를 남겨 둔다.
+// - lateGameTurn이 지나면 공격 점수를 턴마다 조금씩 올려, 서로 막기만 하는 장기전을 끊는다.
+// - 낼 만한 카드가 없는데 코스트가 쌓여 회복이 줄어들 지경이면, 가장 덜 손해인 카드를 내서 손패를 돌린다
+//   (위협이 없을 때 방어 카드만 쥐고 영원히 아무것도 안 내던 교착 상태 방지).
+//
+// 하위 AI는 AdjustContext(위협 취사선택 등), ChooseBestCardIndex(카드 선택), DecideGuard(방어 자세)를
+// 갈아끼워 성향을 바꾼다 — OffensiveEnemyAI/FortressEnemyAI 참고.
 [CreateAssetMenu(fileName = "DefaultEnemyAI", menuName = "Scriptable Objects/Enemy AI/Default")]
 public class DefaultEnemyAI : EnemyAIBehavior
 {
@@ -24,6 +30,16 @@ public class DefaultEnemyAI : EnemyAIBehavior
     private float guardLateTurnRatio = 0.4f;
     [SerializeField, Tooltip("상대가 새로 낸 카드를 알아차리기까지 걸리는 시간(초).")]
     private float reactionDelay = 0.4f;
+    [SerializeField, Tooltip("낼 만한 카드가 없어도 코스트가 이 값 이상이면 가장 덜 손해인 카드를 내서 손패를 돌린다.")]
+    protected float cycleCostThreshold = 9f;
+
+    [SerializeField, Tooltip("이 턴이 지나면 전투를 끝내러 점점 공격적으로 바뀐다(장기전 방지).")]
+    private int lateGameTurn = 40;
+    [SerializeField, Tooltip("lateGameTurn 이후 턴마다 공격 점수 배율에 더해지는 값(0.04면 25턴 뒤 공격 2배, 방어 1/2배).")]
+    private float lateGameAttackRamp = 0.06f;
+
+    protected float EnergyValue => energyValue;
+    protected float PlayThreshold => playThreshold;
 
     private const float HandAttackWeight = 0.4f;
     private const float LethalBonus = 40f;
@@ -31,6 +47,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
 
     protected struct Hit
     {
+        public CardInstance Source;
         public int Turn;
         public float Damage;
         public bool Blockable;
@@ -62,6 +79,9 @@ public class DefaultEnemyAI : EnemyAIBehavior
     public override int Decide(in BattleSnapshot snapshot)
     {
         Ctx = BuildContext(snapshot);
+        AdjustContext(snapshot, Ctx);
+        // 장기전일수록 막을 코스트를 덜 남겨 둔다.
+        Ctx.Reserve = Mathf.FloorToInt(ComputeReserve(snapshot, Ctx) / LateGameFactor(snapshot));
 
         if (snapshot.SelfQueueHasFreeSlot)
         {
@@ -71,6 +91,10 @@ public class DefaultEnemyAI : EnemyAIBehavior
 
         return DecideGuard(snapshot);
     }
+
+    // BuildContext 직후, 점수 계산 전에 판단 근거를 고칠 수 있는 훅(예: 일부 위협을 일부러 무시).
+    // Reserve는 이 훅 다음에 다시 계산된다.
+    protected virtual void AdjustContext(in BattleSnapshot snapshot, Context ctx) { }
 
     // 지금 코스트로 낼 수 있는 손패 카드들 중 ScoreCard가 가장 높게 평가한 카드의 인덱스를 고른다.
     // 곧 떨어질 큰 공격을 막을 카드를 위해 남겨 둘 코스트(Reserve)는 방어가 아닌 카드에 쓰지 않는다.
@@ -83,10 +107,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
         for (int i = 0; i < hand.Length; i++)
         {
             CardInstance card = hand[i];
-            if (card == null) continue;
-            int cost = PreviewCost(snapshot, card);
-            if (cost > snapshot.SelfCost) continue;
-            if (!ProvidesDefense(card) && snapshot.SelfCost - cost < Ctx.Reserve) continue;
+            if (!IsPlayable(snapshot, card)) continue;
 
             float score = ScoreCard(snapshot, card);
             if (score > bestScore)
@@ -96,6 +117,41 @@ public class DefaultEnemyAI : EnemyAIBehavior
             }
         }
 
+        return bestIndex >= 0 ? bestIndex : ChooseCycleCardIndex(snapshot);
+    }
+
+    // 코스트로 낼 수 있고, Reserve(곧 올 공격을 막을 몫)를 깨지 않는 카드인지.
+    protected bool IsPlayable(in BattleSnapshot snapshot, CardInstance card)
+    {
+        if (card == null) return false;
+        int cost = PreviewCost(snapshot, card);
+        if (cost > snapshot.SelfCost) return false;
+        return ProvidesDefense(card) || snapshot.SelfCost - cost >= Ctx.Reserve;
+    }
+
+    // 낼 만한 카드가 없을 때의 손패 순환: 코스트가 cycleCostThreshold 이상 쌓였고 큐에 공격을 위한 자리가
+    // 남는다면(빈 칸 2개 이상), 효과 자체가 손해가 아닌 카드 중 점수가 가장 높은 것을 낸다. 코스트가
+    // 10 이상이면 회복이 줄고 15에서 버려지므로, 묵히느니 손패를 돌려 다음 카드를 보는 편이 낫다.
+    protected int ChooseCycleCardIndex(in BattleSnapshot snapshot)
+    {
+        if (snapshot.SelfCost < cycleCostThreshold || CountFreeSlots(snapshot.SelfQueue) < 2) return -1;
+
+        CardInstance[] hand = snapshot.SelfHand;
+        int bestIndex = -1;
+        float bestScore = float.NegativeInfinity;
+        for (int i = 0; i < hand.Length; i++)
+        {
+            CardInstance card = hand[i];
+            if (!IsPlayable(snapshot, card)) continue;
+            float score = ScoreCard(snapshot, card);
+            // 코스트 대가를 빼기 전 효과 자체가 손해(자해)인 카드는 순환용으로도 내지 않는다.
+            if (score + card.GetCost() * EnergyPenalty(snapshot) < 0f) continue;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestIndex = i;
+            }
+        }
         return bestIndex;
     }
 
@@ -115,17 +171,31 @@ public class DefaultEnemyAI : EnemyAIBehavior
         if (effects.Count == 0)
             value = CountFreeSlots(snapshot.SelfQueue) >= 2 ? 4f : 0f;
 
+        float lateGame = LateGameFactor(snapshot);
         foreach (CardEffect cardEffect in effects)
-            value += ScoreEffect(snapshot, card, cardEffect, duration) * GetEffectWeight(cardEffect.GetEffect().GetEffectType());
+        {
+            float weight = GetEffectWeight(cardEffect.GetEffect().GetEffectType());
+            if (cardEffect.IsAttackEffect()) weight *= lateGame;
+            else if (IsDefensiveType(cardEffect.GetEffect().GetEffectType())) weight /= lateGame;
+            value += ScoreEffect(snapshot, card, cardEffect, duration) * weight;
+        }
 
         return value - card.GetCost() * EnergyPenalty(snapshot);
     }
+
+    // 장기전 방지: lateGameTurn 이후 1 + (지난 턴 수 × lateGameAttackRamp). 공격 점수에 곱하고 방어 점수는 나누며,
+    // FortressEnemyAI는 카드로 막을 공격의 문턱을 이만큼 올린다.
+    protected float LateGameFactor(in BattleSnapshot snapshot) =>
+        1f + Mathf.Max(0, snapshot.CurrentTurn - lateGameTurn) * lateGameAttackRamp;
+
+    protected static bool IsDefensiveType(EffectType type) =>
+        type == EffectType.Defend || type == EffectType.Harden || type == EffectType.Guard || type == EffectType.LastStand;
 
     // 특수 AI가 성향(방어/상태이상/공격)에 따라 EffectType별 점수 배율을 바꾸기 위한 훅. 기본 AI는 전부 1배.
     protected virtual float GetEffectWeight(EffectType type) => 1f;
 
     // 코스트 10 이상이면 회복량이 줄고 15에서 넘치므로, 많이 쥐고 있을수록 쓰는 부담이 적다.
-    private float EnergyPenalty(in BattleSnapshot snapshot) =>
+    protected float EnergyPenalty(in BattleSnapshot snapshot) =>
         snapshot.SelfCost >= 10 ? energyValue * 0.5f : energyValue;
 
     // ───────────────────────── 상황 파악 ─────────────────────────
@@ -150,7 +220,6 @@ public class DefaultEnemyAI : EnemyAIBehavior
         foreach (CardInstance card in snapshot.SelfHand)
             if (card != null && ProvidesDefense(card)) ctx.HandDefendCount++;
 
-        ctx.Reserve = ComputeReserve(snapshot, ctx);
         return ctx;
     }
 
@@ -166,8 +235,11 @@ public class DefaultEnemyAI : EnemyAIBehavior
             if (card != null && !_firstSeen.ContainsKey(card)) _firstSeen[card] = Time.time;
     }
 
-    private bool IsNoticed(CardInstance card) =>
-        _firstSeen.TryGetValue(card, out float seenAt) && Time.time - seenAt >= reactionDelay;
+    protected bool IsNoticed(CardInstance card) =>
+        _firstSeen.TryGetValue(card, out float seenAt) && Time.time - seenAt >= ReactionDelay;
+
+    // 하위 AI가 반응 속도만 따로 정할 수 있게 한 훅(기본은 인스펙터의 reactionDelay).
+    protected virtual float ReactionDelay => reactionDelay;
 
     private void CollectHits(CharacterManager attacker, CharacterManager defender, CardInstance[] cards,
         List<Hit> into, float weight, bool useCooldownLeft, bool noticedOnly)
@@ -181,7 +253,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
                 if (!cardEffect.IsAttackEffect() || cardEffect.GetTarget(attacker) != defender) continue;
                 AttackEffect probe = (AttackEffect)Effect.Create(cardEffect.GetEffect().GetEffectType(), 0);
                 float damage = PreviewMagnitude(attacker, defender, cardEffect);
-                into.Add(new Hit { Turn = turn, Damage = damage, Blockable = probe.ConsumesDefense, Weight = weight });
+                into.Add(new Hit { Source = card, Turn = turn, Damage = damage, Blockable = probe.ConsumesDefense, Weight = weight });
             }
         }
     }
@@ -209,7 +281,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
 
     // 곧 떨어질 큰 공격을 막을 수 있는 방어 카드가 손패에 있는데 지금은 코스트가 모자라면,
     // 그 공격이 떨어지는 턴까지의 회복량을 감안해 남겨 둬야 할 코스트.
-    private static int ComputeReserve(in BattleSnapshot snapshot, Context ctx)
+    protected virtual int ComputeReserve(in BattleSnapshot snapshot, Context ctx)
     {
         int reserve = 0;
         foreach (Hit threat in ctx.Threats)
@@ -230,7 +302,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
 
     // ───────────────────────── 방어 자세 ─────────────────────────
 
-    private int DecideGuard(in BattleSnapshot snapshot)
+    protected virtual int DecideGuard(in BattleSnapshot snapshot)
     {
         float uncoveredNow = 0f;
         foreach (Hit threat in Ctx.Threats)
@@ -359,7 +431,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
         return affordable ? Mathf.Min(0.5f, 0.1f * (castTurns - 1)) : 0.05f * (castTurns - 1);
     }
 
-    private float ScoreDefend(in BattleSnapshot snapshot, CardEffect cardEffect, int duration)
+    protected float ScoreDefend(in BattleSnapshot snapshot, CardEffect cardEffect, int duration)
     {
         float amount = PreviewMagnitude(snapshot.Self, snapshot.Self, cardEffect);
         var withThis = new List<Shield>(Ctx.MyShields) { new Shield { Expiry = duration, Amount = amount } };
@@ -435,7 +507,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
     // 공격들을 떨어지는 순서대로 방어에 부딪혀, 막히지 않고 들어가는 피해(가중치 반영)의 합.
     // 방어는 그 공격이 떨어지는 턴 종료까지 살아 있어야 하고(Expiry ≥ Turn), 먼저 끝나는 것부터 쓴다.
     // 같은 턴 종료에 끝나는 방어도 그 턴의 공격은 막는다(BattleManager.ResolveTurnEnd 참고).
-    private static float Uncovered(List<Hit> hits, List<Shield> shields)
+    protected static float Uncovered(List<Hit> hits, List<Shield> shields)
     {
         var pool = new List<Shield>(shields.Count);
         foreach (Shield s in shields) pool.Add(new Shield { Expiry = s.Expiry, Amount = s.Amount });
@@ -451,7 +523,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
     }
 
     // hits 전체를 순서대로 처리했을 때 그중 target 공격 하나가 막히지 않고 들어가는 피해.
-    private static float UncoveredOf(Hit target, List<Hit> hits, List<Shield> shields)
+    protected static float UncoveredOf(Hit target, List<Hit> hits, List<Shield> shields)
     {
         var pool = new List<Shield>(shields.Count);
         foreach (Shield s in shields) pool.Add(new Shield { Expiry = s.Expiry, Amount = s.Amount });
@@ -488,7 +560,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
 
     // CardInstance.RefreshDisplay와 같은 경로(공격자 쪽 OnApplyingOther → 맞는 쪽 OnAppliedOther)로
     // 버프/디버프를 반영한 최종 magnitude. 원본 CardEffect를 오염시키지 않도록 복제본에서 계산한다.
-    private static float PreviewMagnitude(CharacterManager actor, CharacterManager target, CardEffect cardEffect)
+    protected static float PreviewMagnitude(CharacterManager actor, CharacterManager target, CardEffect cardEffect)
     {
         var copy = new CardEffect(cardEffect.GetEffect(), cardEffect.GetEffectTarget());
         copy.SetAppliedCategory(cardEffect.GetAppliedCategory());
@@ -502,7 +574,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
         return copy.GetMagnitude();
     }
 
-    private static bool ProvidesDefense(CardInstance card)
+    protected static bool ProvidesDefense(CardInstance card)
     {
         foreach (CardEffect cardEffect in card.GetEffects())
         {
@@ -512,7 +584,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
         return false;
     }
 
-    private static int CountFreeSlots(CardInstance[] queue)
+    protected static int CountFreeSlots(CardInstance[] queue)
     {
         int free = 0;
         foreach (CardInstance card in queue)

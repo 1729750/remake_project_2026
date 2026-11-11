@@ -12,16 +12,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0e61b46e74b0e784a98504cbb2629799, type: 3}
   m_Name: ExpansiveEnemy
   m_EditorClassIdentifier: Assembly-CSharp::CharacterData
-  maxHealth: 115
+  maxHealth: 90
   deck:
     cards:
-    - {fileID: 11400000, guid: 237f6ed46cf7484eaf83b6465bb9d8bf, type: 2}
-    - {fileID: 11400000, guid: a3ce5e8cd4094b40a163e36b0b49e581, type: 2}
-    - {fileID: 11400000, guid: 6e4e4276562262248aecbc66706b5a51, type: 2}
     - {fileID: 11400000, guid: 6e4e4276562262248aecbc66706b5a51, type: 2}
     - {fileID: 11400000, guid: 6e4e4276562262248aecbc66706b5a51, type: 2}
     - {fileID: 11400000, guid: 7b514779bf0242409baeb31507eaa992, type: 2}
     - {fileID: 11400000, guid: 8ac2a13904754e5aa42070b1ac54f545, type: 2}
-    - {fileID: 11400000, guid: 7941aedc84ff4262be4b816c332100dc, type: 2}
     - {fileID: 11400000, guid: b8e489ebc6e8b4344ab6f7328817a5b0, type: 2}
     - {fileID: 11400000, guid: b8e489ebc6e8b4344ab6f7328817a5b0, type: 2}
+    - {fileID: 11400000, guid: 70b57d5762ab6b747979534558f40d14, type: 2}
+    - {fileID: 11400000, guid: 8ac2a13904754e5aa42070b1ac54f545, type: 2}
+  enemyAI: {fileID: 0}
