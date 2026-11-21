@@ -7,12 +7,19 @@ using System;
 [Serializable]
 public class PoisonEffect : Effect
 {
+    // 턴 종료마다 magnitude의 1/3(소수점 이하 버림)만큼 피해. 스택이 1씩 쌓이므로 1~2스택은 피해가 없고,
+    // 3스택부터 매 턴 1, 6스택부터 매 턴 2 …
+    public const int DamageDivisor = 3;
+
     public PoisonEffect(int magnitude) : base(EffectType.Poison, magnitude) { }
+
+    public static int DamagePerTurn(int magnitude) => magnitude / DamageDivisor;
 
     public override EffectTargetPolarity TargetPolarity => EffectTargetPolarity.Negative;
 
     public override void OnTurnEnded(CharacterManager subject)
     {
-        subject.TakeDamage(_magnitude);
+        int damage = DamagePerTurn(_magnitude);
+        if (damage > 0) subject.TakeDamage(damage);
     }
 }

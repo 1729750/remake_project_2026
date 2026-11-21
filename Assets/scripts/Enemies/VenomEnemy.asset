@@ -12,13 +12,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0e61b46e74b0e784a98504cbb2629799, type: 3}
   m_Name: VenomEnemy
   m_EditorClassIdentifier: Assembly-CSharp::CharacterData
-  maxHealth: 55
+  maxHealth: 70
   deck:
     cards:
     - {fileID: 11400000, guid: 8dd7610fbdcd1044b97531bcd544696f, type: 2}
     - {fileID: 11400000, guid: a3ce5e8cd4094b40a163e36b0b49e581, type: 2}
     - {fileID: 11400000, guid: a3ce5e8cd4094b40a163e36b0b49e581, type: 2}
-    - {fileID: 11400000, guid: 70b57d5762ab6b747979534558f40d14, type: 2}
+    - {fileID: 11400000, guid: a3ce5e8cd4094b40a163e36b0b49e581, type: 2}
     - {fileID: 11400000, guid: 70b57d5762ab6b747979534558f40d14, type: 2}
     - {fileID: 11400000, guid: 70b57d5762ab6b747979534558f40d14, type: 2}
     - {fileID: 11400000, guid: e1875c35347d4f329d55fd6fe8f6a982, type: 2}

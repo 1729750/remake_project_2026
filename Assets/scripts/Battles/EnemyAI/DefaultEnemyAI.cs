@@ -43,7 +43,7 @@ public class DefaultEnemyAI : EnemyAIBehavior
 
     private const float HandAttackWeight = 0.4f;
     private const float LethalBonus = 40f;
-    private const float PoisonStackValue = 6f;
+    private const float PoisonStackValue = 2f; // 독 1스택 ≈ 남은 턴 × 1/3 피해
 
     protected struct Hit
     {

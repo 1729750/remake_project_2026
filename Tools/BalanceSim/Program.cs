@@ -37,6 +37,9 @@ public static class Program
                 foreach (EnemySpec trial in TrialSpecs()) Trials[trial.Name] = trial;
                 Tune(n, args.Length > 2 ? args[2] : null);
                 break;
+            case "venom":
+                VenomSweep(n);
+                break;
             case "exp":
                 Experiment(n);
                 break;
@@ -224,6 +227,49 @@ public static class Program
         Run("현재");
         SetCost("defense", 2); SetCost("defense-medium", 5);
         Run("defense 3→2, defense-medium 6→5");
+    }
+
+    // 독 너프 후 venomous-fang 수치 탐색: (공격력, 코스트, 쿨다운) × VenomEnemy 체력. 에셋은 그대로.
+    private static void VenomSweep(int n)
+    {
+        EnemySpec venom = AssetDb.Enemies["VenomEnemy"];
+        string ai = Environment.GetEnvironmentVariable("VENOM_AI") ?? venom.AiClass;
+        CardDefinition fang = AssetDb.Cards["venomous-fang"];
+        void SetFang(int mag, int cost, int cd)
+        {
+            AssetDb.SetField(fang, "cost", cost);
+            AssetDb.SetField(fang, "cooldown", cd);
+            foreach (CardEffect ce in fang.GetEffects())
+            {
+                AssetDb.SetField(ce.GetEffect(), "_magnitude", mag);
+                // FANG_TYPE=Attack이면 독 없는 일반 공격으로 바꿔, 독의 가치를 일반 공격력으로 환산해 본다.
+                if (Environment.GetEnvironmentVariable("FANG_TYPE") is string t)
+                    AssetDb.SetField(ce.GetEffect(), "_effectType", Enum.Parse<EffectType>(t));
+            }
+        }
+        Console.WriteLine($"VenomEnemy({ai}) — 칸 = 플레이어 승률 / 턴 중앙 (대역별 {n}판)");
+        var configs = new List<(int mag, int cost, int cd)>();
+        foreach (string arg in Environment.GetEnvironmentVariable("FANGS")?.Split(';') ?? new[] { "6,3,3" })
+        {
+            int[] v = arg.Split(',').Select(int.Parse).ToArray();
+            configs.Add((v[0], v[1], v[2]));
+        }
+        int[] hps = (Environment.GetEnvironmentVariable("HPS") ?? "55,70,85").Split(',').Select(int.Parse).ToArray();
+        foreach (var (mag, cost, cd) in configs)
+            foreach (int hp in hps)
+            {
+                SetFang(mag, cost, cd);
+                string line = $"fang 공격 {mag,2} 코스트 {cost} 쿨 {cd} | HP {hp,3} ";
+                double avg = 0;
+                foreach (string proxy in PlayerProxies)
+                {
+                    Result r = Fight(PlayerDeck, PlayerHealth, proxy, venom.Cards.ToArray(), hp, ai, n);
+                    var t = r.Turns.OrderBy(x => x).ToList();
+                    avg += r.AWins / (double)r.N / PlayerProxies.Length;
+                    line += $"| {proxy.Replace("EnemyAI", ""),-9} {100.0 * r.AWins / r.N,3:F0}% {t[t.Count / 2],3}t ";
+                }
+                Console.WriteLine(line + $"| 평균 {avg * 100:F0}%");
+            }
     }
 
     private static void Duel(string ea, string eb, int n)

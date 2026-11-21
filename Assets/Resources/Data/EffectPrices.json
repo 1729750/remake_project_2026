@@ -1,7 +1,7 @@
 {
   "prices": [
     { "effectType": "Attack", "price": 0.2, "magnitudeMin": 4, "magnitudeMax": 12, "magnitudeUnit": 2 },
-    { "effectType": "VenomousAttack", "price": 0.25, "magnitudeMin": 2, "magnitudeMax": 8, "magnitudeUnit": 2 },
+    { "effectType": "VenomousAttack", "price": 0.28, "magnitudeMin": 2, "magnitudeMax": 8, "magnitudeUnit": 2 },
     { "effectType": "Burning", "price": 0.4, "magnitudeMin": 5, "magnitudeMax": 15, "magnitudeUnit": 5 },
     { "effectType": "Defend", "price": 0.35, "magnitudeMin": 4, "magnitudeMax": 12, "magnitudeUnit": 2 },
     { "effectType": "Strength", "price": 1.2, "magnitudeMin": 1, "magnitudeMax": 3, "magnitudeUnit": 1 },
