@@ -9,7 +9,7 @@ set -euo pipefail
 
 HOST="${CARDGAME_HOST:-ubuntu@161.33.142.112}"
 KEY="${CARDGAME_KEY:-/c/Server/RealTimeCardGame/ssh-key-2026-11-03.key}"
-# SSH 포트: 서버는 22, 443, 8080에서 받는다. 자취방 와이파이 등에서 22번이 자주 끊겨 기본은 443
+# SSH 포트: 서버는 22, 443에서 받는다 (8080은 게임 대체 포트). 자취방 와이파이 등에서 22번이 자주 끊겨 기본은 443
 PORT="${CARDGAME_SSH_PORT:-443}"
 SERVER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TRIES="${DEPLOY_TRIES:-6}"
@@ -28,11 +28,14 @@ if ! dpkg -s aspnetcore-runtime-10.0 >/dev/null 2>&1; then
   sudo apt-get update -qq
   sudo apt-get install -y -qq aspnetcore-runtime-10.0
 fi
-# 오라클 Ubuntu 이미지는 iptables가 22번 외에는 REJECT라서 7777을 그 앞에 연다 (OCI 보안 목록은 별도)
-if ! sudo iptables -C INPUT -p tcp --dport 7777 -m state --state NEW -j ACCEPT 2>/dev/null; then
-  sudo iptables -I INPUT 5 -p tcp --dport 7777 -m state --state NEW -j ACCEPT
-  sudo netfilter-persistent save >/dev/null
-fi
+# 오라클 Ubuntu 이미지는 iptables가 22번 외에는 REJECT라서 게임 포트(7777, 대체 8080)를 그 앞에 연다
+# (OCI 보안 목록에도 같은 포트의 수신 규칙이 있어야 밖에서 들어온다)
+for port in 7777 8080; do
+  if ! sudo iptables -C INPUT -p tcp --dport "$port" -m state --state NEW -j ACCEPT 2>/dev/null; then
+    sudo iptables -I INPUT 5 -p tcp --dport "$port" -m state --state NEW -j ACCEPT
+    sudo netfilter-persistent save >/dev/null
+  fi
+done
 id cardgame >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin cardgame
 sudo install -m 644 /tmp/cardgame-new/_deploy/cardgame.service /etc/systemd/system/cardgame.service
 rm -rf /tmp/cardgame-new/_deploy
@@ -45,6 +48,7 @@ sudo systemctl restart cardgame
 sleep 2
 systemctl is-active cardgame
 curl -fsS http://localhost:7777/health; echo
+curl -fsS http://localhost:8080/health; echo
 REMOTE
 
 echo "== upload + install"

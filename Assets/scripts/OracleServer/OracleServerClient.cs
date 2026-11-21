@@ -24,11 +24,23 @@ public sealed class OracleServerClient : MonoBehaviour
 {
     public static OracleServerClient Instance { get; private set; }
 
+    [Tooltip("앞에서부터 차례로 시도한다. 일부 와이파이(자취방/공용망)는 7777 같은 흔하지 않은 포트를 막아서 8080번을 대체로 둔다. " +
+             "마지막으로 성공한 주소는 기억해 두었다가 다음에 먼저 시도한다.")]
     [SerializeField]
-    private string serverUrl = "ws://161.33.142.112:7777/ws";
+    private string[] serverUrls =
+    {
+        "ws://161.33.142.112:7777/ws",
+        "ws://161.33.142.112:8080/ws",
+    };
 
+    [Tooltip("주소 하나당 연결 제한 시간(초)")]
     [SerializeField]
-    private float connectTimeoutSeconds = 5f;
+    private float connectTimeoutSeconds = 4f;
+
+    private const string LastGoodUrlKey = "OracleServer.LastGoodUrl";
+
+    /// <summary>지금 연결된(또는 마지막으로 시도한) 서버 주소.</summary>
+    private string serverUrl = string.Empty;
 
     [Header("Debug")]
     [Tooltip("보내고 받는 메시지를 전부 콘솔에 찍는다 (state 제외)")]
@@ -128,7 +140,7 @@ public sealed class OracleServerClient : MonoBehaviour
             gameObject.AddComponent<OracleNetDebugOverlay>();
 
         OracleNetDiagnostics.Info($"클라이언트 시작: {Application.productName} {Application.version}, Unity {Application.unityVersion}, " +
-                                  $"{SystemInfo.operatingSystem}, 서버 {serverUrl}, 인터넷 상태 {Application.internetReachability}");
+                                  $"{SystemInfo.operatingSystem}, 서버 {string.Join(" / ", serverUrls)}, 인터넷 상태 {Application.internetReachability}");
     }
 
     private void Update()
@@ -223,7 +235,10 @@ public sealed class OracleServerClient : MonoBehaviour
         }
     }
 
-    /// <summary>이미 연결돼 있으면 바로 true. 실패하면 false. (실패 원인은 OracleNetDiagnostics.LastError)</summary>
+    /// <summary>
+    /// 이미 연결돼 있으면 바로 true. 아니면 serverUrls를 차례로 시도한다 (마지막 성공 주소 먼저).
+    /// 전부 실패하면 false. (실패 원인은 OracleNetDiagnostics.LastError)
+    /// </summary>
     public async Task<bool> ConnectAsync()
     {
         if (IsConnected)
@@ -232,85 +247,139 @@ public sealed class OracleServerClient : MonoBehaviour
         }
 
         CloseSocket();
-
         connectAttempts++;
-        lifetime = new CancellationTokenSource();
-        socket = new ClientWebSocket();
-        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
-        ClientWebSocket ws = socket;
-        CancellationTokenSource myLifetime = lifetime;
 
-        OracleNetDiagnostics.Info($"연결 시도 #{connectAttempts}: {serverUrl} (제한 {connectTimeoutSeconds:0}초, 인터넷 상태 {Application.internetReachability})");
-        var started = Stopwatch.StartNew();
-        bool timedOut = false;
+        var failures = new List<(string url, NetError error)>();
+        var total = Stopwatch.StartNew();
 
-        try
+        foreach (string url in ConnectOrder())
         {
-            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(myLifetime.Token))
+            lifetime = new CancellationTokenSource();
+            socket = new ClientWebSocket();
+            socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+            ClientWebSocket ws = socket;
+            CancellationTokenSource myLifetime = lifetime;
+            serverUrl = url;
+
+            OracleNetDiagnostics.Info($"연결 시도 #{connectAttempts}: {url} (제한 {connectTimeoutSeconds:0}초, 인터넷 상태 {Application.internetReachability})");
+            var started = Stopwatch.StartNew();
+            bool timedOut = false;
+
+            try
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(connectTimeoutSeconds));
-                try
+                using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(myLifetime.Token))
                 {
-                    await ws.ConnectAsync(new Uri(serverUrl), timeout.Token);
-                }
-                catch (OperationCanceledException) when (!myLifetime.IsCancellationRequested)
-                {
-                    timedOut = true;
-                    throw;
+                    timeout.CancelAfter(TimeSpan.FromSeconds(connectTimeoutSeconds));
+                    try
+                    {
+                        await ws.ConnectAsync(new Uri(url), timeout.Token);
+                    }
+                    catch (OperationCanceledException) when (!myLifetime.IsCancellationRequested)
+                    {
+                        timedOut = true;
+                        throw;
+                    }
                 }
             }
-        }
-        catch (Exception exception)
-        {
-            long elapsed = started.ElapsedMilliseconds;
-            bool cancelledByUs = myLifetime.IsCancellationRequested && !timedOut;
-            connectFailures++;
-
-            if (cancelledByUs)
+            catch (Exception exception)
             {
-                OracleNetDiagnostics.Info($"연결 시도 #{connectAttempts} 취소됨 ({elapsed}ms)");
+                long elapsed = started.ElapsedMilliseconds;
+
+                if (myLifetime.IsCancellationRequested && !timedOut)
+                {
+                    // 기다리는 사이 Disconnect()가 불렸다
+                    OracleNetDiagnostics.Info($"연결 시도 #{connectAttempts} 취소됨 ({elapsed}ms)");
+                    return false;
+                }
+
+                NetError error = OracleNetDiagnostics.Describe("연결", exception, timedOut);
+                error.Summary = $"{url} 실패 ({elapsed}ms): {error.Summary}";
+                OracleNetDiagnostics.Warn($"{error.Summary} — 다음 주소로 넘어갑니다.");
+                failures.Add((url, error));
+
+                if (socket == ws) CloseSocket();
+                continue;
+            }
+
+            if (socket != ws)
+            {
+                // 연결하는 사이 Disconnect()가 불렸다
+                ws.Dispose();
                 return false;
             }
 
-            NetError error = OracleNetDiagnostics.Describe("연결", exception, timedOut);
-            error.Summary = $"서버 연결 실패 ({elapsed}ms): {error.Summary}";
-
-            if (socket == ws) CloseSocket();
-
-            // 원인을 좁히려고 HTTP로 한 번 더 찔러 본다
-            OracleNetDiagnostics.Info("서버 상태 확인 중 (/health)...");
-            lastHealthProbe = await OracleNetDiagnostics.ProbeHealthAsync(serverUrl);
-            error.Detail = $"{error.Detail}\n{lastHealthProbe}\n시도 {connectAttempts}회 중 실패 {connectFailures}회, 소켓 상태 {ws.State}";
-
-            OracleNetDiagnostics.Error(error);
-            pendingServerReport = error.ToString();
-            return false;
+            OnConnected(ws, myLifetime, url, started.ElapsedMilliseconds, failures);
+            return true;
         }
 
-        if (socket != ws)
+        // 전부 실패: 원인을 좁히려고 주소마다 HTTP /health 를 따로 찔러 본다
+        connectFailures++;
+        OracleNetDiagnostics.Info("서버 상태 확인 중 (/health)...");
+        var detail = new StringBuilder();
+        var probes = new StringBuilder();
+        foreach ((string url, NetError error) in failures)
         {
-            // 연결하는 사이 Disconnect()가 불렸다
-            ws.Dispose();
-            return false;
+            string probe = await OracleNetDiagnostics.ProbeHealthAsync(url);
+            probes.AppendLine(probe);
+            detail.AppendLine($"■ {error.Summary}");
+            if (!string.IsNullOrEmpty(error.Detail)) detail.AppendLine(error.Detail);
+            detail.AppendLine(probe);
         }
+        lastHealthProbe = probes.ToString().TrimEnd();
+        detail.Append($"시도 {connectAttempts}회 중 실패 {connectFailures}회, 총 {total.ElapsedMilliseconds}ms");
 
+        NetError first = failures.Count > 0 ? failures[0].error : new NetError { Summary = "시도할 서버 주소가 없습니다" };
+        var combined = new NetError
+        {
+            Stage = "연결",
+            Summary = $"서버 연결 실패 (주소 {failures.Count}개 모두): {first.Summary}",
+            Hint = failures.Count > 1
+                ? "모든 포트가 막혔거나 서버가 꺼졌습니다. /health 결과가 전부 '응답 없음'이면 이 네트워크가 막는 것이고(휴대폰 핫스팟으로 바꿔 확인), " +
+                  "ConnectionRefused(거부)면 서버 서비스가 꺼진 것입니다."
+                : first.Hint,
+            Detail = detail.ToString(),
+        };
+        OracleNetDiagnostics.Error(combined);
+        pendingServerReport = combined.ToString();
+        return false;
+    }
+
+    /// <summary>마지막으로 성공한 주소를 맨 앞에, 나머지는 serverUrls 순서대로.</summary>
+    private List<string> ConnectOrder()
+    {
+        var order = new List<string>();
+        string lastGood = PlayerPrefs.GetString(LastGoodUrlKey, string.Empty);
+        if (Array.IndexOf(serverUrls, lastGood) >= 0) order.Add(lastGood);
+        foreach (string url in serverUrls)
+        {
+            if (!string.IsNullOrWhiteSpace(url) && !order.Contains(url)) order.Add(url);
+        }
+        return order;
+    }
+
+    private void OnConnected(ClientWebSocket ws, CancellationTokenSource myLifetime, string url, long elapsedMs,
+                             List<(string url, NetError error)> failures)
+    {
         connectedAt = Now;
         lastReceivedAt = -1;
         stallWarned = false;
         stallReported = false;
-        OracleNetDiagnostics.Info($"연결됨: {serverUrl} ({started.ElapsedMilliseconds}ms, 시도 #{connectAttempts})");
+        PlayerPrefs.SetString(LastGoodUrlKey, url);
+
+        OracleNetDiagnostics.Info($"연결됨: {url} ({elapsedMs}ms, 시도 #{connectAttempts})" +
+                                  (failures.Count > 0 ? $" — 앞 주소 {failures.Count}개는 실패 (이 네트워크가 막는 포트일 수 있음)" : string.Empty));
         _ = ReceiveLoopAsync(ws, myLifetime.Token);
         Connected?.Invoke();
 
-        // 지난번 오류를 서버 로그에도 남긴다 (서버 쪽 기록과 맞춰 보기 위해)
-        if (!string.IsNullOrEmpty(pendingServerReport))
-        {
-            string report = pendingServerReport;
-            pendingServerReport = null;
-            Send(ClientMessage.ClientError(Truncate(report, 1500)));
-        }
+        // 지난번 오류와 이번에 실패한 포트를 서버 로그에도 남긴다 (서버 쪽 기록과 맞춰 보기 위해)
+        var report = new StringBuilder();
+        if (!string.IsNullOrEmpty(pendingServerReport)) report.AppendLine(pendingServerReport);
+        foreach ((string failedUrl, NetError error) in failures)
+            report.AppendLine($"[대체 포트로 연결됨] {error.Summary}");
+        pendingServerReport = null;
 
-        return true;
+        if (report.Length > 0)
+            Send(ClientMessage.ClientError(Truncate(report.ToString().TrimEnd(), 1500)));
     }
 
     public async void Send(ClientMessage message)

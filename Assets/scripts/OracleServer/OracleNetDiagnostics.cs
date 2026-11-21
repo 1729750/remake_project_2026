@@ -144,8 +144,8 @@ public static class OracleNetDiagnostics
         if (timedOut)
         {
             error.Summary = "시간 초과 (서버가 제때 응답하지 않음)";
-            error.Hint = "패킷이 서버까지 가지 못하거나 돌아오지 못합니다. 와이파이/공유기/학교망이 7777 포트를 막는지, " +
-                         "서버가 꺼졌는지, OCI 보안 목록에 7777이 열려 있는지 확인하세요. 아래 /health 확인 결과를 같이 보세요.";
+            error.Hint = "패킷이 서버까지 가지 못하거나 돌아오지 못합니다. 와이파이/공유기/자취방 망이 게임 포트(7777, 8080)를 막는지, " +
+                         "서버가 꺼졌는지, OCI 보안 목록에 7777과 8080이 열려 있는지 확인하세요. 아래 /health 확인 결과를 같이 보세요.";
         }
         else if (socketError != null)
         {
@@ -185,7 +185,7 @@ public static class OracleNetDiagnostics
         switch (code)
         {
             case SocketError.ConnectionRefused:
-                return "서버 컴퓨터까지는 닿았지만 7777 포트에서 받는 프로그램이 없습니다. 서버의 cardgame 서비스가 꺼졌거나 재시작 중입니다. " +
+                return "서버 컴퓨터까지는 닿았지만 이 포트에서 받는 프로그램이 없습니다. 서버의 cardgame 서비스가 꺼졌거나 재시작 중입니다. " +
                        "(sudo systemctl status cardgame)";
             case SocketError.TimedOut:
                 return "서버가 응답하지 않습니다. 중간 네트워크(와이파이/방화벽)가 패킷을 버리는 중이거나 서버가 꺼졌습니다.";
@@ -311,7 +311,7 @@ public static class OracleNetDiagnostics
         catch (TaskCanceledException)
         {
             return $"/health → {timeoutSeconds:0}초 동안 응답 없음 ({healthUrl})\n" +
-                   "  ⇒ HTTP로도 서버에 못 갑니다. 네트워크가 7777 포트를 막거나(학교/공용 와이파이), 서버/서비스가 꺼졌습니다. " +
+                   "  ⇒ HTTP로도 서버에 못 갑니다. 네트워크가 이 포트를 막거나(일부 와이파이), 서버/서비스가 꺼졌습니다. " +
                    "휴대폰 핫스팟으로 바꿔서 되면 네트워크 문제입니다.";
         }
         catch (Exception exception)
