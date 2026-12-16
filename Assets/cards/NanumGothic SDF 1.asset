@@ -1265,16 +1265,6 @@ MonoBehaviour:
           m_YAdvance: 0
       m_FeatureLookupFlags: 985678655
     - m_FirstAdjustmentRecord:
-<<<<<<< HEAD
-        m_GlyphIndex: 49
-        m_GlyphValueRecord:
-          m_XPlacement: 0
-          m_YPlacement: 0
-          m_XAdvance: -0.903
-          m_YAdvance: 0
-      m_SecondAdjustmentRecord:
-        m_GlyphIndex: 82
-=======
         m_GlyphIndex: 45
         m_GlyphValueRecord:
           m_XPlacement: 0
@@ -1283,7 +1273,6 @@ MonoBehaviour:
           m_YAdvance: 0
       m_SecondAdjustmentRecord:
         m_GlyphIndex: 106
->>>>>>> origin/Hyegyo
         m_GlyphValueRecord:
           m_XPlacement: 0
           m_YPlacement: 0
@@ -1291,16 +1280,6 @@ MonoBehaviour:
           m_YAdvance: 0
       m_FeatureLookupFlags: 0
     - m_FirstAdjustmentRecord:
-<<<<<<< HEAD
-        m_GlyphIndex: 53
-        m_GlyphValueRecord:
-          m_XPlacement: 0
-          m_YPlacement: 0
-          m_XAdvance: -2.289
-          m_YAdvance: 0
-      m_SecondAdjustmentRecord:
-        m_GlyphIndex: 82
-=======
         m_GlyphIndex: 51
         m_GlyphValueRecord:
           m_XPlacement: 0
@@ -1309,7 +1288,6 @@ MonoBehaviour:
           m_YAdvance: 0
       m_SecondAdjustmentRecord:
         m_GlyphIndex: 106
->>>>>>> origin/Hyegyo
         m_GlyphValueRecord:
           m_XPlacement: 0
           m_YPlacement: 0
@@ -1321,17 +1299,10 @@ MonoBehaviour:
         m_GlyphValueRecord:
           m_XPlacement: 0
           m_YPlacement: 0
-<<<<<<< HEAD
-          m_XAdvance: -0.84
-          m_YAdvance: 0
-      m_SecondAdjustmentRecord:
-        m_GlyphIndex: 82
-=======
           m_XAdvance: -4.914
           m_YAdvance: 0
       m_SecondAdjustmentRecord:
         m_GlyphIndex: 106
->>>>>>> origin/Hyegyo
         m_GlyphValueRecord:
           m_XPlacement: 0
           m_YPlacement: 0
@@ -1339,16 +1310,6 @@ MonoBehaviour:
           m_YAdvance: 0
       m_FeatureLookupFlags: 0
     - m_FirstAdjustmentRecord:
-<<<<<<< HEAD
-        m_GlyphIndex: 56
-        m_GlyphValueRecord:
-          m_XPlacement: 0
-          m_YPlacement: 0
-          m_XAdvance: -0.693
-          m_YAdvance: 0
-      m_SecondAdjustmentRecord:
-        m_GlyphIndex: 82
-=======
         m_GlyphIndex: 57
         m_GlyphValueRecord:
           m_XPlacement: 0
@@ -1357,7 +1318,6 @@ MonoBehaviour:
           m_YAdvance: 0
       m_SecondAdjustmentRecord:
         m_GlyphIndex: 106
->>>>>>> origin/Hyegyo
         m_GlyphValueRecord:
           m_XPlacement: 0
           m_YPlacement: 0
@@ -1369,12 +1329,6 @@ MonoBehaviour:
         m_GlyphValueRecord:
           m_XPlacement: 0
           m_YPlacement: 0
-<<<<<<< HEAD
-          m_XAdvance: -1.785
-          m_YAdvance: 0
-      m_SecondAdjustmentRecord:
-        m_GlyphIndex: 82
-=======
           m_XAdvance: -1.722
           m_YAdvance: 0
       m_SecondAdjustmentRecord:
@@ -1469,7 +1423,6 @@ MonoBehaviour:
           m_YAdvance: 0
       m_SecondAdjustmentRecord:
         m_GlyphIndex: 106
->>>>>>> origin/Hyegyo
         m_GlyphValueRecord:
           m_XPlacement: 0
           m_YPlacement: 0
