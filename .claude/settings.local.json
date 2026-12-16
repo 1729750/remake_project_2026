@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__mcp-unity__execute_menu_item",
+      "mcp__mcp-unity__set_transform",
+      "mcp__mcp-unity__get_scene_info",
+      "mcp__mcp-unity__get_gameobject",
+      "mcp__mcp-unity__recompile_scripts",
+      "mcp__mcp-unity__update_component",
+      "mcp__mcp-unity__save_scene",
+      "mcp__mcp-unity__duplicate_gameobject",
+      "mcp__mcp-unity__batch_execute",
+      "mcp__mcp-unity__get_console_logs",
+      "mcp__mcp-unity__get_play_mode_status",
+      "mcp__mcp-unity__get_scenes_hierarchy",
+      "PowerShell(Get-Content *)"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "mcp-unity"
+  ]
+}

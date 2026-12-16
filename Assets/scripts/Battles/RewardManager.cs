@@ -1,0 +1,548 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+// BattleManager 밖으로 분리된 보상 패널. 다른 오브젝트 위에 얹히는 패널이라 BattleManager와
+// enable이 상호배타적일 필요는 없고, GameManager.LoadAppropriateManager가 GameState.BattleEnd
+// 여부로 독립적으로 켜고 끈다.
+//
+// 카드 획득/삭제/강화 흐름(Select input context 관리 포함)을 전부 이 클래스가 갖고 있고,
+// PlayerManager의 덱을 직접 건드려야 하는 지점(AddCard/DiscardCard/EnhanceCard)과
+// ShowEnemySelection/SummonDeck처럼 RewardManager 바깥의 상태/자원을 다루는 지점만
+// GameManager.Instance를 통해 호출한다.
+//
+// RewardDisplay(카드 획득/삭제/강화, 왼쪽부터 순서대로) 프리팹을 3번 instantiate해서
+// transform의 직속 자식으로 붙이고 _rewardDisplays로 추적한다. 확정 즉시 3개 다 파괴한다
+// (다음 보상 라운드에 다시 새로 instantiate). "카드 획득" 흐름이 확정되면 카드 오브젝트도
+// 마찬가지로 transform의 직속 자식으로 생성된다.
+public class RewardManager : MonoBehaviour
+{
+    public static RewardManager Instance { get; private set; }
+
+    private static readonly string[] RewardDisplayLabels = { "카드 획득", "카드 제거", "카드 강화" };
+
+    [SerializeField] private Sprite[] rewardSprites;
+    // 카드 획득 후보 풀. RewardCard()가 매번 이 중 3개를 중복 없이 랜덤으로 뽑아 보여준다.
+    // GameManager.GenerateRandomEnemy도 GetRewardCards()로 이 풀을 그대로 가져다 쓴다.
+    [SerializeField] private CardDefinition[] rewardCards;
+    // 보상 화면(카드 획득/삭제/강화) 전용 팝업 인스턴스. 이 화면에서 만드는 CardVisual/RewardDisplay/
+    // DeckDisplay에 전부 이 인스턴스를 넘긴다(씬 전역 static Instance 대신).
+    [SerializeField] private PopupManager popupManager;
+
+    public CardDefinition[] GetRewardCards() => rewardCards;
+
+    private GameObject _rewardDisplayPrefab;
+    private RewardDisplay[] _rewardDisplays;
+    private int _rewardDisplaySelectedIndex;
+
+    private GameObject _cardPrefab;
+    private CardInstance[] _rewardCardInstances;
+    private int _rewardCardSelectedIndex;
+
+    // 강화 후보로 등장하면 안 되는 EffectType(실제 카드 효과가 아니라 내부 마킹용).
+    // CharacterScaler.ScaleBoss도 "카드가 이미 가진 effect 중 강화 가능한 것"을 고를 때 이 목록을 그대로 쓴다.
+    public static readonly EffectType[] EnhanceableEffectTypes = ((EffectType[])Enum.GetValues(typeof(EffectType)))
+        .Where(type => type != EffectType.Disposable && type != EffectType.Preserve && type!=EffectType.Guard && type!=EffectType.Weak)
+        .ToArray();
+    // cost:cooldown 분배가 1:2 경향을 띄도록, 예산 1당 이 확률로 cooldown 쪽에 배분한다.
+    private const float CooldownAllocationChance = 2f / 3f;
+    // Instant/Continuous를 둘 다 지원하는 effectType이 강화 후보로 뽑혔을 때, 이 확률로 Continuous를
+    // 고른다(나머지는 Instant). 한쪽만 지원하면 이 확률과 무관하게 그 하나로 고정된다.
+    private const float ContinuousChance = 0.2f;
+    // Continuous는 카드가 큐에 머무는 동안만 발동하는 반쪽짜리 효과라, 같은 magnitude라도 Instant보다
+    // 훨씬 약하다 — 그 보상으로 cost/cooldown 감소 예산을 5배로 쳐준다.
+    private const int ContinuousBudgetMultiplier = 5;
+    // RollFeasibleEnhanceOption가 "덱의 카드 중 하나 이상에 대입 가능한 옵션"이 나올 때까지 다시
+    // 굴리는 시도 횟수 상한. 덱이 비어 있는 등 정상적으로 불가능한 상황에서 무한 루프를 막는다.
+    private const int MaxFeasibleRollAttempts = 100;
+
+    private CardUpgrade[] _enhanceOptions;
+    private RewardDisplay[] _enhanceDisplays;
+    private int _enhanceSelectedIndex;
+
+    // 아래 3개 화면(보상 종류/카드 획득/강화 후보) 전부 WASD(Left/Right)로 선택을 옮길 때
+    // MoveSelect1/2를 번갈아 재생한다 — 동시에 여러 화면이 열리지 않으므로 토글을 공유한다.
+    private bool _moveSelectToggle;
+
+    private void PlayMoveSelectSound()
+    {
+        SoundManager.Instance?.Play(_moveSelectToggle ? EffectSound.MoveSelect1 : EffectSound.MoveSelect2);
+        _moveSelectToggle = !_moveSelectToggle;
+    }
+
+    private void Awake()
+    {
+        if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+        Instance = this;
+    }
+
+    // 카드 획득/삭제/강화 중 무엇을 할지 고르는 첫 화면. RewardDisplay를 3개 instantiate해서
+    // transform의 직속 자식으로 붙이고, 그 커서(HighLight)를 나타낼 수 있도록 좌우로 나란히 늘어놓는다.
+    public void ShowRewardDisplay()
+    {
+        _rewardDisplays = CreateRewardDisplayRow(RewardDisplayLabels);
+        if (_rewardDisplays == null) return;
+
+        _rewardDisplaySelectedIndex = 0;
+        _rewardDisplays[_rewardDisplaySelectedIndex].SetSelected(true);
+
+        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        {
+            ["Left"]   = () => MoveRewardDisplaySelection(-1),
+            ["Right"]  = () => MoveRewardDisplaySelection(1),
+            ["Select"] = ConfirmRewardSelection,
+        });
+    }
+
+    // RewardDisplay 프리팹을 labels.Length개 instantiate해서 transform의 직속 자식으로 좌우로 나란히 늘어놓는다.
+    private RewardDisplay[] CreateRewardDisplayRow(string[] labels)
+    {
+        if (_rewardDisplayPrefab == null)
+            _rewardDisplayPrefab = Resources.Load<GameObject>("Prefabs/RewardDisplay");
+        if (_rewardDisplayPrefab == null) return null;
+
+        RewardDisplay[] displays = new RewardDisplay[labels.Length];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            displays[i] = Instantiate(_rewardDisplayPrefab, transform).GetComponent<RewardDisplay>();
+            displays[i].SetPopupManager(popupManager);
+            displays[i].Init(labels[i],rewardSprites[i]);
+        }
+
+        SpriteRenderer card = displays[0].transform.Find("Card")?.GetComponent<SpriteRenderer>();
+        float spacing = (card != null ? card.bounds.size.x : 1f) * 2f;
+        for (int i = 0; i < displays.Length; i++)
+            displays[i].transform.localPosition = new Vector3((i - (labels.Length - 1) / 2f) * spacing, 0f, 0f);
+
+        return displays;
+    }
+
+    private void MoveRewardDisplaySelection(int delta)
+    {
+        if (_rewardDisplays == null || _rewardDisplays.Length == 0) return;
+
+        int count = _rewardDisplays.Length;
+        int previous = _rewardDisplaySelectedIndex;
+        _rewardDisplaySelectedIndex = ((_rewardDisplaySelectedIndex + delta) % count + count) % count;
+        if (_rewardDisplaySelectedIndex == previous) return;
+
+        // 팝업을 띄우는 RewardDisplay.SetSelected가 select될 때마다 곧장 Show를 부르므로, 전체를
+        // 훑으며 i==selectedIndex로 매번 다시 세팅하면(예전 방식) 방금 selected로 켠 것 뒤에 다른
+        // 항목의 deselect 호출이 뒤이어 실행되며 Show(null)로 덮어써버렸다 — 그래서 마지막 인덱스를
+        // 고를 때만 팝업이 남고 나머지는 select해도 안 뜨는 것처럼 보였다. deselect(예전)→select(새)
+        // 딱 두 번만, 이 순서로 불러야 한다.
+        _rewardDisplays[previous].SetSelected(false);
+        _rewardDisplays[_rewardDisplaySelectedIndex].SetSelected(true);
+        PlayMoveSelectSound();
+    }
+
+    // 왼쪽부터 순서대로 카드 획득/삭제/강화에 대응한다.
+    private void ConfirmRewardSelection()
+    {
+        switch (_rewardDisplaySelectedIndex)
+        {
+            case 0: RewardCard(); break;
+            case 1: RewardCardDelete(); break;
+            case 2: RewardCardEnhance(); break;
+        }
+    }
+
+    // 확정되면 instantiate해뒀던 RewardDisplay 3개를 전부 파괴한다.
+    private void ClearRewardDisplay()
+    {
+        if (_rewardDisplays != null)
+            foreach (RewardDisplay display in _rewardDisplays)
+                if (display != null) Destroy(display.gameObject);
+        _rewardDisplays = null;
+    }
+
+    // RewardDisplay 왼쪽 패널: 카드 획득.
+    private void RewardCard()
+    {
+        PlayerInputManager.Instance.Unload();
+        ClearRewardDisplay();
+        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        {
+            ["Left"]   = () => MoveRewardCardSelection(-1),
+            ["Right"]  = () => MoveRewardCardSelection(1),
+            ["Select"] = ApplyRewardCardSelection,
+        });
+        ShowRewardCard(PickRandomDistinct(rewardCards, 3));
+    }
+
+    private void ApplyRewardCardSelection()
+    {
+        CardDefinition selected = ConfirmRewardCard();
+        if (selected != null)
+            GameManager.Instance.AddCard(selected);
+
+        ConfirmReward();
+    }
+
+    // RewardDisplay 가운데 패널: 화면 크기 DeckDisplay를 띄워 버릴 카드를 고른다.
+    private void RewardCardDelete()
+    {
+        PlayerInputManager.Instance.Unload();
+        ClearRewardDisplay();
+
+        DeckDisplay deckDisplay = GameManager.SummonDeck(null, popupManager);
+
+        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        {
+            ["Left"]   = () => deckDisplay.MoveSelectionHorizontal(-1),
+            ["Right"]  = () => deckDisplay.MoveSelectionHorizontal(1),
+            ["Up"]     = () => deckDisplay.MoveSelectionVertical(-1),
+            ["Down"]   = () => deckDisplay.MoveSelectionVertical(1),
+            ["Select"] = () =>
+            {
+                GameManager.Instance.DiscardCard(deckDisplay.GetSelectedIndex());
+                Destroy(deckDisplay.gameObject);
+                ConfirmReward();
+            },
+        });
+        deckDisplay.SelectFirst();
+    }
+
+    // RewardDisplay 오른쪽 패널: 카드 강화. 강화 후보(EffectType/정수 값/EffectTarget) 3개를
+    // 랜덤으로 뽑아 보여주고 고르게 한다.
+    private void RewardCardEnhance()
+    {
+        PlayerInputManager.Instance.Unload();
+        ClearRewardDisplay();
+
+        List<CardDefinition> deck = PlayerManager.Instance.GetDeck();
+        CardUpgrade[] options = new CardUpgrade[3];
+        for (int i = 0; i < options.Length; i++)
+            options[i] = RollFeasibleEnhanceOption(deck);
+
+        SelectEnhance(options);
+        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        {
+            ["Left"]   = () => MoveEnhanceSelection(-1),
+            ["Right"]  = () => MoveEnhanceSelection(1),
+            ["Select"] = ShowEnhanceDeckSelection,
+        });
+    }
+
+    // 강화 후보 하나 = 카드 effect(Disposable/Preserve 제외) + 그 가격(GameManager.GetEffectPrice)에
+    // magnitude를 곱한 예산을 cost/cooldown 감소량으로 랜덤 분배한 CardUpgrade.
+    // effectType을 정한 뒤 GameManager로부터 magnitude 범위(min/max/unit)를 받아 그 안에서 magnitude를
+    // 고르고, 그 magnitude로 price(예산)를 계산하는 순서를 따른다.
+    // GameManager.GenerateRandomEnemy도 이 메서드로 강화 옵션을 뽑으므로 public.
+    public static CardUpgrade RollEnhanceOption()
+    {
+        EffectType effectType = EnhanceableEffectTypes[UnityEngine.Random.Range(0, EnhanceableEffectTypes.Length)];
+        return RollEnhanceOption(effectType);
+    }
+
+    // effectType을 고정한 채(무작위로 고르지 않고) magnitude/target/카테고리/cost·cooldown delta만 새로 굴린다.
+    // CharacterScaler.ScaleBoss처럼 강화할 effectType을 먼저 정해야 하는 호출부가 쓴다.
+    public static CardUpgrade RollEnhanceOption(EffectType effectType)
+    {
+        EffectPriceInfo priceInfo = GameManager.GetEffectPriceInfo(effectType);
+        int magnitude = RollMagnitude(priceInfo);
+
+        Effect effect = Effect.Create(effectType, magnitude);
+        EffectTarget target = ResolveEnhanceTarget(effect.TargetPolarity, magnitude);
+        CardEffect cardEffect = new CardEffect(effect, target);
+
+        // Instant/Continuous 둘 다 되는 타입은 80/20으로 하나를 고르고, 한쪽만 되는 타입은 그걸로
+        // 고정한다 — CardEffect에 명시적으로 남겨둬야 CanEnhance/CardDefinition.AddEffect가 어느
+        // cardType 카드에 붙을 수 있는지 판단할 수 있다.
+        EffectCategory appliedCategory = RollAppliedCategory(effect.SupportedCategories);
+        cardEffect.SetAppliedCategory(appliedCategory);
+
+        int priceMagnitude = effect.DoesntUseMagnitude ? 1 : magnitude;
+        int budget = Mathf.FloorToInt(priceInfo.price * (float)priceMagnitude);
+        // Continuous는 카드가 큐에 머무는 동안만 발동하는 반쪽짜리 효과라 같은 magnitude라도 Instant보다
+        // 약하므로, 그 보상으로 cost/cooldown 감소 예산을 5배로 쳐준다.
+        if (appliedCategory == EffectCategory.Continuous)
+            budget *= ContinuousBudgetMultiplier;
+        (int costUnits, int cooldownUnits) = DistributeBudget(budget);
+
+        return new CardUpgrade(cardEffect, costUnits, cooldownUnits);
+    }
+
+    // supported가 둘 다 켜져 있으면 ContinuousChance 확률로 Continuous, 아니면 Instant. 하나만
+    // 지원하면(단일 비트) 그 값 그대로 고정해서 돌려준다.
+    private static EffectCategory RollAppliedCategory(EffectCategory supported)
+    {
+        if (supported == (EffectCategory.Instant | EffectCategory.Continuous))
+            return UnityEngine.Random.value < ContinuousChance ? EffectCategory.Continuous : EffectCategory.Instant;
+        return supported;
+    }
+
+    // 덱의 카드 중 하나 이상에 CanEnhance를 통과하는 옵션이 나올 때까지 RollEnhanceOption()을 다시
+    // 굴린다 — Continuous 옵션은 Continuous(또는 Mix) 카드에만, Instant 옵션은 Instant(또는 Mix)
+    // 카드에만 붙을 수 있으므로, 지금 덱 구성상 애초에 어디에도 못 붙는 옵션을 플레이어에게 보여주지
+    // 않기 위함이다. 시도 횟수는 MaxFeasibleRollAttempts로 상한을 둔다(덱이 비정상적인 극단적
+    // 상황에서도 무한 루프에 빠지지 않도록 하는 방어용 — 마지막 시도 결과를 그냥 반환한다).
+    private static CardUpgrade RollFeasibleEnhanceOption(List<CardDefinition> deck)
+    {
+        CardUpgrade option = RollEnhanceOption();
+        for (int attempt = 1; attempt < MaxFeasibleRollAttempts && !deck.Any(def => CanEnhance(def, option)); attempt++)
+            option = RollEnhanceOption();
+        return option;
+    }
+
+    // source에서 최대 count개를 중복 없이 랜덤으로 뽑아 반환한다. source가 count보다 작으면 전부 반환한다.
+    // 뽑고 난 뒤 source 자체는 건드리지 않는다(같은 카드가 다음 보상 라운드에 다시 나올 수 있다).
+    private static T[] PickRandomDistinct<T>(IReadOnlyList<T> source, int count)
+    {
+        if (source == null || source.Count == 0) return Array.Empty<T>();
+
+        List<T> pool = new List<T>(source);
+        int pickCount = Mathf.Min(count, pool.Count);
+        T[] result = new T[pickCount];
+        for (int i = 0; i < pickCount; i++)
+        {
+            int index = UnityEngine.Random.Range(0, pool.Count);
+            result[i] = pool[index];
+            pool.RemoveAt(index);
+        }
+        return result;
+    }
+
+    // magnitudeMin~magnitudeMax 사이를 magnitudeUnit 간격으로 나눈 값 중 하나를 랜덤으로 고른다.
+    // 예: min 10, max 20, unit 2 → 10/12/14/16/18/20 중 하나.
+    private static int RollMagnitude(EffectPriceInfo info)
+    {
+        int unit = Mathf.Max(1, info.magnitudeUnit);
+        int min = info.magnitudeMin;
+        int max = Mathf.Max(min, info.magnitudeMax);
+
+        int steps = (max - min) / unit + 1;
+        return min + unit * UnityEngine.Random.Range(0, steps);
+    }
+
+    // budget을 1씩 나눠 각각 베르누이 시행으로 cost/cooldown에 배분한다.
+    // CooldownAllocationChance(2/3)로 cooldown 쪽에 더 자주 배분되어 cost:cooldown이 대략 1:2가 된다.
+    // budget은 price(음수 가능)와 magnitude(magnitudeMin이 음수면 음수 가능)의 곱이라 음수로 들어올 수
+    // 있다. 음수면 for문이 그냥 0번 돌아 아무 일도 없는 것처럼 되어버리므로, isNegative 플래그로 부호만
+    // 정규화(양수로 뒤집기)한 뒤 기존 루프를 그대로 재사용한다 — 즉 |budget| 단위로 같은 방향(cost/cooldown
+    // 감소)만큼 배분된다.
+    private static (int costUnits, int cooldownUnits) DistributeBudget(int budget)
+    {
+        bool isNegative = budget < 0;
+        if (isNegative) budget = -budget;
+
+        int costUnits = 0;
+        int cooldownUnits = 0;
+        for (int i = 0; i < budget; i++)
+        {
+            if (UnityEngine.Random.value < CooldownAllocationChance)
+                cooldownUnits++;
+            else
+                costUnits++;
+        }
+        return (costUnits, cooldownUnits);
+    }
+
+    private static EffectTarget ResolveEnhanceTarget(EffectTargetPolarity polarity, int magnitude)
+    {
+        bool positiveMagnitude = magnitude > 0;
+        switch (polarity)
+        {
+            case EffectTargetPolarity.Positive: return positiveMagnitude ? EffectTarget.User : EffectTarget.Opponent;
+            case EffectTargetPolarity.Negative: return positiveMagnitude ? EffectTarget.Opponent : EffectTarget.User;
+            default:                            return UnityEngine.Random.value < 0.5f ? EffectTarget.User : EffectTarget.Opponent;
+        }
+    }
+
+    // option을 def에 강화로 적용해도 되는지: effect가 3개 미만이면 항상 가능(새 슬롯에 추가),
+    // 3개 이상이면 같은 EffectType+같은 appliedCategory인 기존 효과가 있어 병합(AddMagnitude)될
+    // 때만 가능하다(CardDefinition.UpgradeEffect가 실제로 병합하는 기준과 반드시 일치해야 한다).
+    // 단, magnitude를 안 쓰는 효과(Disposable/Preserve/DivideCooldown류)는 이미 가진 카드에 또
+    // 얹어봐야 의미가 없으므로 병합 대상이 있으면 아예 제외한다.
+    // 그리고 CardDefinition.AddEffect/TryReconcileCardType과 동일하게, option의 appliedCategory와
+    // def의 cardType이 서로 맞아야 한다(Continuous는 Continuous/Mix 카드에만, Instant는 Instant/Mix
+    // 카드에만) — 안 맞으면 애초에 AddEffect가 거부할 옵션이므로 여기서 미리 걸러낸다.
+    // Continuous는 Instant와 달리 같은 타입끼리 magnitude를 합쳐 중첩할 수 없다 — 이미 같은 타입의
+    // continuous 효과가 있으면 슬롯 여유와 무관하게 그 카드엔 아예 적용할 수 없다.
+    // ShowEnhanceDeckSelection(DeckDisplay 필터)과 GameManager.GenerateRandomEnemy(무작위 적 생성)가
+    // 전부 이 판정을 공유하므로 public.
+    public static bool CanEnhance(CardDefinition def, CardUpgrade option)
+    {
+        EffectCategory appliedCategory = option.effect.GetAppliedCategory();
+        CardType requiredCardType = appliedCategory == EffectCategory.Continuous ? CardType.Continuous : CardType.Instant;
+        if (def.GetCardType() != CardType.Mix && def.GetCardType() != requiredCardType)
+            return false;
+
+        EffectType upgradeType = option.effect.GetEffect().GetEffectType();
+
+        if (appliedCategory == EffectCategory.Continuous && def.GetEffects().Any(effect =>
+                effect.GetEffect().GetEffectType() == upgradeType && effect.GetAppliedCategory() == EffectCategory.Continuous))
+            return false;
+
+        bool hasMergeTarget = def.GetEffects().Any(effect =>
+            effect.GetEffect().GetEffectType() == upgradeType && effect.GetAppliedCategory() == appliedCategory);
+
+        if (option.effect.GetEffect().DoesntUseMagnitude && hasMergeTarget)
+            return false;
+
+        if (def.GetEffects().Length < 3)
+            return true;
+
+        return hasMergeTarget;
+    }
+
+    // 강화 후보 선택 확정: DeckDisplay를 띄워 강화할 카드를 고르게 한다.
+    private void ShowEnhanceDeckSelection()
+    {
+        CardUpgrade option = ConfirmEnhanceSelection();
+        PlayerInputManager.Instance.Unload();
+
+        DeckDisplay deckDisplay = GameManager.SummonDeck(def => CanEnhance(def, option), popupManager);
+        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        {
+            ["Left"]   = () => deckDisplay.MoveSelectionHorizontal(-1),
+            ["Right"]  = () => deckDisplay.MoveSelectionHorizontal(1),
+            ["Up"]     = () => deckDisplay.MoveSelectionVertical(-1),
+            ["Down"]   = () => deckDisplay.MoveSelectionVertical(1),
+            ["Select"] = () =>
+            {
+                GameManager.Instance.EnhanceCard(deckDisplay.GetSelectedIndex(), option);
+                Destroy(deckDisplay.gameObject);
+                ConfirmReward();
+            },
+        });
+        deckDisplay.SelectFirst();
+    }
+
+    // RewardDisplay 오른쪽 패널(카드 강화)에서 뽑아둔 강화 후보 CardEffect 3개를 보여준다.
+    // RewardText는 비워 두고, 각 후보는 RewardDisplay 정 가운데의 effectDisplay(아이콘+수치)로 표기한다.
+    private void SelectEnhance(CardUpgrade[] options)
+    {
+        _enhanceOptions = options;
+
+        string[] labels = new string[options.Length];
+        for (int i = 0; i < labels.Length; i++)
+            labels[i] = "";
+
+        _enhanceDisplays = CreateRewardDisplayRow(labels);
+        if (_enhanceDisplays == null) return;
+
+        for (int i = 0; i < options.Length; i++)
+            _enhanceDisplays[i].SetUpgrade(options[i]);
+
+        _enhanceSelectedIndex = 0;
+        _enhanceDisplays[_enhanceSelectedIndex].SetSelected(true);
+    }
+
+    private void MoveEnhanceSelection(int delta)
+    {
+        if (_enhanceDisplays == null || _enhanceDisplays.Length == 0) return;
+
+        int count = _enhanceDisplays.Length;
+        int previous = _enhanceSelectedIndex;
+        _enhanceSelectedIndex = ((_enhanceSelectedIndex + delta) % count + count) % count;
+        if (_enhanceSelectedIndex == previous) return;
+
+        // MoveRewardDisplaySelection과 같은 이유 — 전체를 훑으며 다시 세팅하지 않고 예전/새 인덱스만
+        // deselect→select 순서로 건드린다.
+        _enhanceDisplays[previous].SetSelected(false);
+        _enhanceDisplays[_enhanceSelectedIndex].SetSelected(true);
+        PlayMoveSelectSound();
+    }
+
+    // 강화 후보 선택을 확정하고, 표시해뒀던 RewardDisplay 3개를 정리한다.
+    private CardUpgrade ConfirmEnhanceSelection()
+    {
+        CardUpgrade selected = _enhanceOptions[_enhanceSelectedIndex];
+
+        if (_enhanceDisplays != null)
+            foreach (RewardDisplay display in _enhanceDisplays)
+                if (display != null) Destroy(display.gameObject);
+        _enhanceDisplays = null;
+        _enhanceOptions = null;
+
+        return selected;
+    }
+
+    // rewardCards에 맞는 카드 오브젝트를 만들어 transform의 직속 자식으로 그대로 넣는다.
+    private void ShowRewardCard(CardDefinition[] cardOptions)
+    {
+        ClearRewardCard();
+
+        if (_cardPrefab == null)
+            _cardPrefab = Resources.Load<GameObject>("Prefabs/Card");
+        if (_cardPrefab == null) return;
+
+        _rewardCardInstances = new CardInstance[cardOptions.Length];
+        for (int i = 0; i < cardOptions.Length; i++)
+        {
+            if (cardOptions[i] == null) continue;
+
+            GameObject obj = Instantiate(_cardPrefab, transform);
+            var visual = obj.GetComponent<CardVisual>();
+            if (visual == null)
+                visual = obj.AddComponent<CardVisual>();
+            visual.SetPopupManager(popupManager);
+
+            // 아직 소유자가 없는 카드라 owner 없이 표시 전용 CardInstance로 감싼다
+            var instance = new CardInstance(cardOptions[i], null);
+            instance.SetVisual(visual);
+            instance.SetFace(true);
+            instance.SetLayer("UI");
+            obj.transform.localScale = Vector3.one*4;
+            _rewardCardInstances[i] = instance;
+        }
+
+        float spacing = (_rewardCardInstances.Length > 0 && _rewardCardInstances[0] != null
+            ? _rewardCardInstances[0].GetBackgroundSize().x : 1f) * 2f;
+        for (int i = 0; i < _rewardCardInstances.Length; i++)
+        {
+            if (_rewardCardInstances[i] == null) continue;
+            _rewardCardInstances[i].GetVisual().transform.localPosition = new Vector3((i - (cardOptions.Length - 1) / 2f) * spacing, 0f, 0f);
+        }
+
+        _rewardCardSelectedIndex = 0;
+        _rewardCardInstances[_rewardCardSelectedIndex]?.SetSelected(true);
+    }
+
+    private void MoveRewardCardSelection(int delta)
+    {
+        if (_rewardCardInstances == null || _rewardCardInstances.Length == 0) return;
+
+        int count = _rewardCardInstances.Length;
+        int previous = _rewardCardSelectedIndex;
+        _rewardCardSelectedIndex = ((_rewardCardSelectedIndex + delta) % count + count) % count;
+        if (_rewardCardSelectedIndex == previous) return;
+
+        // MoveRewardDisplaySelection과 같은 이유 — 전체를 훑으며 다시 세팅하지 않고 예전/새 인덱스만
+        // deselect→select 순서로 건드린다.
+        _rewardCardInstances[previous]?.SetSelected(false);
+        _rewardCardInstances[_rewardCardSelectedIndex]?.SetSelected(true);
+        PlayMoveSelectSound();
+    }
+
+    private CardDefinition ConfirmRewardCard()
+    {
+        if (_rewardCardInstances == null || _rewardCardInstances.Length == 0) return null;
+
+        return _rewardCardInstances[_rewardCardSelectedIndex]?.GetDefinition();
+    }
+
+    // ShowRewardCard가 다시 불릴 때(다음 보상 라운드) 이전에 만들어둔 카드들을 정리한다.
+    private void ClearRewardCard()
+    {
+        if (_rewardCardInstances == null) return;
+        foreach (CardInstance instance in _rewardCardInstances)
+            if (instance != null && instance.GetVisual() != null) Destroy(instance.GetVisual().gameObject);
+        _rewardCardInstances = null;
+    }
+
+    // 보상 화면(카드 획득/삭제/강화 중 무엇이든)을 완전히 닫는 공통 지점.
+    // reward 쪽에서 마지막으로 남아있던 input context를 여기서 pop한다.
+    // ClearRewardCard는 원래 ShowRewardCard 시작 시점에만 불려서, "카드 획득"을 confirm한 뒤에는
+    // 카드 오브젝트 3장이 계속 RewardPanel 밑에 남아있었다(다음에 다시 "카드 획득"을 고를 때만
+    // 지워짐) — delete/enhance로 확정해도 마찬가지였다. 여기서 공통으로 정리해 어떤 경로로
+    // confirm하든 남지 않게 한다.
+    private void ConfirmReward()
+    {
+        ClearRewardCard();
+        PlayerInputManager.Instance.Unload();
+        GameManager.Instance.ShowEnemySelection();
+    }
+}
