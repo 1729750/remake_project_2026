@@ -8,6 +8,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using ClientWebSocket = OracleWebGlSocket;
+#endif
 
 /// <summary>
 /// 오라클 서버와의 WebSocket 연결 하나를 씬 전환 후에도 유지한다.
@@ -18,7 +21,7 @@ using Debug = UnityEngine.Debug;
 /// 네트워크 오류는 OracleNetDiagnostics로 원인을 풀어 쓰고, 화면 왼쪽 위(OracleNetDebugOverlay)에 띄운다.
 /// F3 = 연결 상태/최근 로그. 로그 파일은 persistentDataPath/oracle-net.log.
 ///
-/// 주의: ClientWebSocket은 WebGL 빌드에서 동작하지 않는다. (PC 빌드 / 에디터 전용)
+/// WebGL 빌드에서는 브라우저 WebSocket 어댑터를 사용하며, PC 빌드/에디터는 기존 ClientWebSocket을 사용한다.
 /// </summary>
 public sealed class OracleServerClient : MonoBehaviour
 {
@@ -32,6 +35,10 @@ public sealed class OracleServerClient : MonoBehaviour
         "ws://161.33.142.112:7777/ws",
         "ws://161.33.142.112:8080/ws",
     };
+
+    [Tooltip("WebGL 전용 주소 (비어 있으면 기존 serverUrls 사용). HTTPS 배포에서는 wss:// 주소를 설정한다.")]
+    [SerializeField]
+    private string[] webServerUrls = Array.Empty<string>();
 
     [Tooltip("주소 하나당 연결 제한 시간(초)")]
     [SerializeField]
@@ -256,7 +263,9 @@ public sealed class OracleServerClient : MonoBehaviour
         {
             lifetime = new CancellationTokenSource();
             socket = new ClientWebSocket();
+#if !UNITY_WEBGL || UNITY_EDITOR
             socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+#endif
             ClientWebSocket ws = socket;
             CancellationTokenSource myLifetime = lifetime;
             serverUrl = url;
@@ -267,6 +276,18 @@ public sealed class OracleServerClient : MonoBehaviour
 
             try
             {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                try
+                {
+                    // WebGL에서는 타이머 스레드 대신 프레임 단위로 연결 제한 시간을 검사한다.
+                    await ws.ConnectAsync(new Uri(url), myLifetime.Token, TimeSpan.FromSeconds(connectTimeoutSeconds));
+                }
+                catch (TimeoutException)
+                {
+                    timedOut = true;
+                    throw;
+                }
+#else
                 using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(myLifetime.Token))
                 {
                     timeout.CancelAfter(TimeSpan.FromSeconds(connectTimeoutSeconds));
@@ -280,6 +301,7 @@ public sealed class OracleServerClient : MonoBehaviour
                         throw;
                     }
                 }
+#endif
             }
             catch (Exception exception)
             {
@@ -333,10 +355,15 @@ public sealed class OracleServerClient : MonoBehaviour
         {
             Stage = "연결",
             Summary = $"서버 연결 실패 (주소 {failures.Count}개 모두): {first.Summary}",
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Hint = "브라우저 개발자 도구의 Console/Network(WS)를 확인하세요. HTTPS 페이지는 TLS가 적용된 wss:// 주소가 필요하며, " +
+                   "HTTP 페이지에서도 포트가 차단될 수 있습니다.",
+#else
             Hint = failures.Count > 1
                 ? "모든 포트가 막혔거나 서버가 꺼졌습니다. /health 결과가 전부 '응답 없음'이면 이 네트워크가 막는 것이고(휴대폰 핫스팟으로 바꿔 확인), " +
                   "ConnectionRefused(거부)면 서버 서비스가 꺼진 것입니다."
                 : first.Hint,
+#endif
             Detail = detail.ToString(),
         };
         OracleNetDiagnostics.Error(combined);
@@ -349,8 +376,15 @@ public sealed class OracleServerClient : MonoBehaviour
     {
         var order = new List<string>();
         string lastGood = PlayerPrefs.GetString(LastGoodUrlKey, string.Empty);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        string[] urls = webServerUrls != null && Array.Exists(webServerUrls, url => !string.IsNullOrWhiteSpace(url))
+            ? webServerUrls : serverUrls;
+        if (Array.IndexOf(urls, lastGood) >= 0) order.Add(lastGood);
+        foreach (string url in urls)
+#else
         if (Array.IndexOf(serverUrls, lastGood) >= 0) order.Add(lastGood);
         foreach (string url in serverUrls)
+#endif
         {
             if (!string.IsNullOrWhiteSpace(url) && !order.Contains(url)) order.Add(url);
         }
@@ -458,7 +492,13 @@ public sealed class OracleServerClient : MonoBehaviour
 
         try
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // 브라우저는 close 이벤트 전에 받은 메시지를 이미 큐에 담았을 수 있다.
+            // 어댑터가 남은 메시지와 close 이벤트를 순서대로 전달하도록 한다.
+            while (!token.IsCancellationRequested)
+#else
             while (!token.IsCancellationRequested && ws.State == WebSocketState.Open)
+#endif
             {
                 WebSocketReceiveResult result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), token);
 
