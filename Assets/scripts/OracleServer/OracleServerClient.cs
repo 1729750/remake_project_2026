@@ -36,9 +36,11 @@ public sealed class OracleServerClient : MonoBehaviour
         "ws://161.33.142.112:8080/ws",
     };
 
-    [Tooltip("WebGL 전용 주소 (비어 있으면 기존 serverUrls 사용). HTTPS 배포에서는 wss:// 주소를 설정한다.")]
+    private const string DefaultWebServerUrl = "wss://161.33.142.112:8443/ws";
+
+    [Tooltip("WebGL 전용 TLS 주소. 비어 있으면 기본 WSS 주소를 사용한다. Windows/Editor에는 적용되지 않는다.")]
     [SerializeField]
-    private string[] webServerUrls = Array.Empty<string>();
+    private string[] webServerUrls = { DefaultWebServerUrl };
 
     [Tooltip("주소 하나당 연결 제한 시간(초)")]
     [SerializeField]
@@ -378,7 +380,7 @@ public sealed class OracleServerClient : MonoBehaviour
         string lastGood = PlayerPrefs.GetString(LastGoodUrlKey, string.Empty);
 #if UNITY_WEBGL && !UNITY_EDITOR
         string[] urls = webServerUrls != null && Array.Exists(webServerUrls, url => !string.IsNullOrWhiteSpace(url))
-            ? webServerUrls : serverUrls;
+            ? webServerUrls : new[] { DefaultWebServerUrl };
         if (Array.IndexOf(urls, lastGood) >= 0) order.Add(lastGood);
         foreach (string url in urls)
 #else
