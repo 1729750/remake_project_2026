@@ -61,14 +61,15 @@ public static class Simulator
         var random = new Random(seed);
         var a = new SideRecord { Ai = aiA.Name };
         var b = new SideRecord { Ai = aiB.Name };
-        a.Deck.AddRange(library.StartDeck);
-        b.Deck.AddRange(library.StartDeck);
 
         for (int round = 0; round < Draft.Rounds; round++)
         {
             DraftRound(library, aiA.Draft, a, random, replay?.DraftA, round);
             DraftRound(library, aiB.Draft, b, random, replay?.DraftB, round);
         }
+
+        Draft.EnsurePlayableDeck(a.Deck, library);
+        Draft.EnsurePlayableDeck(b.Deck, library);
 
         if (replay != null)
         {

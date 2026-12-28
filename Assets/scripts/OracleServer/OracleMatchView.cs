@@ -65,8 +65,14 @@ public sealed class OracleMatchView : MonoBehaviour
 
         if (pickView != null)
         {
-            pickView.Picked += index => client?.Send(ClientMessage.Pick(index));
-            pickView.Skipped += () => client?.Send(ClientMessage.Skip());
+            pickView.Picked += index =>
+            {
+                if (CanSubmitPick()) client?.Send(ClientMessage.Pick(index, state.round));
+            };
+            pickView.Skipped += () =>
+            {
+                if (CanSubmitPick()) client?.Send(ClientMessage.Skip(state.round));
+            };
         }
         if (gameEndView != null)
         {
@@ -135,6 +141,9 @@ public sealed class OracleMatchView : MonoBehaviour
                 break;
         }
     }
+
+    private bool CanSubmitPick() => state != null && state.phase == "picking" && !state.picked &&
+        state.timeLeft > OracleServerClient.Now - stateReceivedAt;
 
     // =========================================================
     // Deck View (Tab)
@@ -241,6 +250,7 @@ public sealed class OracleMatchView : MonoBehaviour
             case "picking":
                 if (phaseChanged) EnterPicking();
                 pickView?.Show(state, library);
+                pickView?.SetTimeLeft(Mathf.Max(0f, state.timeLeft - (float)(OracleServerClient.Now - stateReceivedAt)));
                 break;
 
             case "countdown":

@@ -36,6 +36,7 @@ public sealed class OracleCardPickView : MonoBehaviour
     private string shownDeck;
     private int selectedIndex;
     private bool picked;
+    private bool timeExpired;
     private bool inputLoaded;
     private int remaining;
     private int total;
@@ -81,6 +82,7 @@ public sealed class OracleCardPickView : MonoBehaviour
         offers = state.offers;
 
         picked = state.picked;
+        timeExpired = false;
         total = state.totalRounds;
         remaining = state.totalRounds - (state.round - 1) - (state.picked ? 1 : 0);
         SetTimeLeft(-1f);
@@ -93,6 +95,11 @@ public sealed class OracleCardPickView : MonoBehaviour
     /// <summary>남은 횟수 옆에 이번 라운드 남은 초. 음수면 초는 생략.</summary>
     public void SetTimeLeft(float seconds)
     {
+        if (seconds == 0f)
+        {
+            timeExpired = true;
+            UnloadInput();
+        }
         if (remainingText == null) return;
         string text = $"{remaining} / {total}";
         if (seconds >= 0f && !picked) text += $"  <size=60%>({Mathf.CeilToInt(seconds)})</size>";
@@ -236,7 +243,7 @@ public sealed class OracleCardPickView : MonoBehaviour
 
     private void Move(int delta)
     {
-        if (picked || cards.Count == 0) return;
+        if (picked || timeExpired || cards.Count == 0) return;
         int count = cards.Count + 1; // 마지막 칸 = 건너뛰기
         selectedIndex = ((selectedIndex + delta) % count + count) % count;
         RefreshSelection();
@@ -245,7 +252,7 @@ public sealed class OracleCardPickView : MonoBehaviour
 
     private void Confirm()
     {
-        if (picked || cards.Count == 0) return;
+        if (picked || timeExpired || cards.Count == 0) return;
         picked = true;
         UnloadInput();
 

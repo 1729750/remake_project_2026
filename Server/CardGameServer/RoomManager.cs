@@ -159,9 +159,9 @@ public sealed class RoomManager
     // Game Input
     // =========================================================
 
-    public void Pick(PlayerConnection player, int index) => CurrentMatch(player)?.HandlePick(player, index);
+    public void Pick(PlayerConnection player, int index, int? round = null) => CurrentMatch(player)?.HandlePick(player, index, round);
 
-    public void Skip(PlayerConnection player) => CurrentMatch(player)?.HandleSkip(player);
+    public void Skip(PlayerConnection player, int? round = null) => CurrentMatch(player)?.HandleSkip(player, round);
 
     public void Play(PlayerConnection player, int index) => CurrentMatch(player)?.HandlePlay(player, index);
 
