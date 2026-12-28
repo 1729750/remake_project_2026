@@ -536,7 +536,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &153191106
 Transform:
   m_ObjectHideFlags: 0
@@ -1812,13 +1812,7 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 4058696262349634330, guid: a0511c45bb4154044a493cfedcafa672, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 0}
-    - targetCorrespondingSourceObject: {fileID: 1485576535307114763, guid: a0511c45bb4154044a493cfedcafa672, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 0}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: a0511c45bb4154044a493cfedcafa672, type: 3}
 --- !u!114 &566901118 stripped
 MonoBehaviour:
@@ -3119,6 +3113,7 @@ MonoBehaviour:
   enemyScaleFarColor: {r: 1, g: 0.75, b: 0.75, a: 1}
   playerScaleNearColor: {r: 0.05, g: 0.05, b: 0.8, a: 1}
   playerScaleFarColor: {r: 0.75, g: 0.75, b: 1, a: 1}
+  scaleEffectMaxWidthRatio: 1.5
 --- !u!4 &955717469
 Transform:
   m_ObjectHideFlags: 0
@@ -4901,15 +4896,15 @@ SpriteRenderer:
   m_SortingLayer: 1
   m_SortingOrder: 1
   m_MaskInteraction: 0
-  m_Sprite: {fileID: -4617820534185504487, guid: bded3e6233fe73f4fa8f487b50976793, type: 3}
+  m_Sprite: {fileID: 21300000, guid: bded3e6233fe73f4fa8f487b50976793, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 8.58, y: 9.48}
+  m_Size: {x: 10.24, y: 10.24}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
-  m_WasSpriteAssigned: 0
+  m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
 --- !u!1 &1357964251
 GameObject:
@@ -7131,15 +7126,15 @@ SpriteRenderer:
   m_SortingLayer: 1
   m_SortingOrder: 1
   m_MaskInteraction: 0
-  m_Sprite: {fileID: -1522302625850732427, guid: bf611c74f066d0d4ba8ff25c37ae8a29, type: 3}
+  m_Sprite: {fileID: 21300000, guid: bf611c74f066d0d4ba8ff25c37ae8a29, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 9.34, y: 8.86}
+  m_Size: {x: 10.24, y: 10.24}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
-  m_WasSpriteAssigned: 0
+  m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
 --- !u!1 &1944885202
 GameObject:

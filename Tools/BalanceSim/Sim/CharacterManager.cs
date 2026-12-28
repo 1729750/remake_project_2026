@@ -95,6 +95,10 @@ public class CharacterManager
 
     public void OnTurnEnd() { }
 
+    // 링크된 HandManager의 손패 클릭 처리용. 시뮬레이션에는 마우스가 없으니 항상 false라 SelectCard도 불리지 않는다.
+    public bool IsPointerInputActive() => false;
+    public void SelectCard(int index) { }
+
     public void UpdateAi()
     {
         if (BattleManager.Instance == null || BattleManager.Instance.CurrentState != BattleState.Turn) return;

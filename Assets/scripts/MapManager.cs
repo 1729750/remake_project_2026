@@ -34,6 +34,12 @@ public class MapManager : MonoBehaviour
     // enemyDisplay 프리팹 인스턴스들(mapManager 하위 어딘가)에 붙은 MapVisual을 게임 시작 시 캐싱해둔다.
     private MapVisual[] _enemyVisuals;
 
+    // GameManager.ShowEnemySelection이 Load한 적 후보 선택 context. 마우스 호버/클릭은 이 context가
+    // 맨 위일 때만 받는다 — 그 위에 상대 덱 보기(LoadDeckDisplayInput)나 플레이어 덱 패널, 설정 패널이
+    // 쌓여 있으면 키보드 Left/Right/Select처럼 같이 막힌다.
+    private InputManager.InputContext _selectionInputContext;
+    private bool _pointersBound;
+
     private void Awake()
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
@@ -58,10 +64,50 @@ public class MapManager : MonoBehaviour
             trophiesManager.gameObject.SetActive(!deckActive);
     }
 
+    public void SetSelectionInputContext(InputManager.InputContext context) => _selectionInputContext = context;
+
+    // 후보 슬롯(MapVisual)마다 마우스를 연결한다: 호버하면 키보드 Left/Right처럼 그 후보로 선택이
+    // 옮겨가고, 클릭하면 그 후보를 선택한 채 키보드 Select처럼 확정한다. 선택 상태는 전부 이 매니저가
+    // 바꾸고, MapVisual은 PointerTarget 이벤트만 알린다. 슬롯은 씬에 고정이라 처음 한 번만 연결한다.
+    private void BindPointersOnce()
+    {
+        if (_pointersBound) return;
+        _pointersBound = true;
+
+        for (int i = 0; i < _enemyVisuals.Length; i++)
+        {
+            int index = i;
+            PointerTarget pointer = PointerTarget.Attach(_enemyVisuals[i].gameObject, _enemyVisuals[i].GetPointerArea());
+            pointer.Entered += _ =>
+            {
+                if (IsPointerInputActive()) SelectCandidate(index);
+            };
+            pointer.Clicked += _ =>
+            {
+                if (!IsPointerInputActive()) return;
+                SelectCandidate(index);
+                ConfirmSelection();
+            };
+        }
+    }
+
+    private bool IsPointerInputActive() =>
+        _candidates != null && PlayerInputManager.Instance != null && PlayerInputManager.Instance.IsActive(_selectionInputContext);
+
+    private void SelectCandidate(int index)
+    {
+        if (_candidates == null || index < 0 || index >= _candidates.Length || index == _selectedIndex) return;
+
+        _selectedIndex = index;
+        RefreshSelectionHighlight();
+        PlayMoveSelectSound();
+    }
+
     public void ShowEnemySelection(CharacterData[] candidates)
     {
         if (candidates == null || candidates.Length == 0) return;
 
+        BindPointersOnce();
         _candidates = candidates;
         _selectedIndex = 0;
 

@@ -22,6 +22,10 @@ public class ButtonComponent : MonoBehaviour
         _highlight?.SetActive(selected);
     }
 
+    // 포인터 판정 영역(PointerTarget.Attach의 area). 버튼 자신의 SpriteRenderer다 — Canvas UI 버튼이라
+    // 없으면 null이고, 그때는 GraphicRaycaster가 판정한다.
+    public SpriteRenderer GetPointerArea() => GetComponent<SpriteRenderer>();
+
     // 이 버튼을 선택(Enter)했을 때 실행할 함수를 (재)설정한다. 이미 설정되어 있던 함수는 덮어써진다.
     public void SetAction(Action action)
     {

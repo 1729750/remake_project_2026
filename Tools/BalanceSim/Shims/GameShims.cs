@@ -15,8 +15,18 @@ public class CardVisual
     public void SetSize(Vector2 size) { }
     public void MoveTo(Vector3 position, float duration = 0.3f) { }
     public Vector2 GetBackgroundSize() => Vector2.zero;
+    public SpriteRenderer GetBackgroundRenderer() => null;
     public void ResetForReuse() { }
     public void SetPopupManager(PopupManager popupManager) { }
+}
+
+// 시뮬레이션에는 마우스 입력이 없으므로 이벤트는 절대 발생하지 않는다.
+public class PointerTarget
+{
+#pragma warning disable CS0067
+    public event System.Action<PointerTarget> Clicked;
+#pragma warning restore CS0067
+    public static PointerTarget Attach(GameObject root, SpriteRenderer area) => new PointerTarget();
 }
 
 public class PopupManager { }

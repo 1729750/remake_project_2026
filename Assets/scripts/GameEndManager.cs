@@ -43,12 +43,14 @@ public class GameEndManager : MonoBehaviour
 
         buttonManager.Select(0);
 
-        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        InputManager.InputContext context = PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
         {
             ["Left"]   = () => buttonManager.Move(-1),
             ["Right"]  = () => buttonManager.Move(1),
             ["Select"] = buttonManager.Enter,
         });
+        // 마우스 호버/클릭(호버 = Move, 클릭 = Enter)도 이 context가 맨 위일 때만 받게 한다.
+        buttonManager.SetInputContext(context);
     }
 
     // "게임 시작"(재시작) 버튼. GameManager를 비롯한 씬 오브젝트들을 상태로 되돌리는 대신, 현재

@@ -17,18 +17,27 @@ public class InputManager : MonoBehaviour
 
     // mapName의 액션들 중 bindings에 값이 있는 것만 연결해 새 context를 만들어 stack에 쌓는다.
     // 이전까지 맨 위였던 context의 map은 비활성화되고, 새로 올라온 context의 map만 활성화된다.
-    public void Load(string mapName, IReadOnlyDictionary<string, Action> bindings)
+    // 반환한 context는 IsActive로 "지금 이 화면이 입력을 받을 차례인지" 확인하는 데 쓴다 — 키보드
+    // 입력은 맨 위 context만 폴링되어 자연히 걸러지지만, 마우스(PointerTarget) 이벤트는 EventSystem이
+    // 바로 쏘기 때문에 호출부가 직접 확인해야 한다.
+    public InputContext Load(string mapName, IReadOnlyDictionary<string, Action> bindings)
     {
-        if (inputActions == null) return;
+        if (inputActions == null) return null;
 
         InputActionMap map = inputActions.FindActionMap(mapName, throwIfNotFound: true);
 
         if (_stack.Count > 0)
             _stack.Peek().Map.Disable();
 
-        _stack.Push(new InputContext(map, bindings));
+        var context = new InputContext(map, bindings);
+        _stack.Push(context);
         map.Enable();
+        return context;
     }
+
+    // context가 지금 stack 맨 위(입력을 받는 화면)인지. 그 위에 다른 화면(덱 보기, 설정 패널 등)이
+    // 쌓였거나 이미 Unload됐으면 false.
+    public bool IsActive(InputContext context) => context != null && _stack.Count > 0 && _stack.Peek() == context;
 
     // stack 맨 위 context를 제거한다. 그 map은 비활성화되고, 아래 깔려있던 context가 있다면
     // 그 map을 다시 활성화해 이어서 입력을 받는다.
@@ -84,9 +93,10 @@ public class InputManager : MonoBehaviour
     }
 
     // 특정 입력 map과, 그 map의 각 액션에 연결된 콜백들을 함께 들고 있는 stack 원소.
-    private class InputContext
+    // 바깥에는 Load가 돌려주는 핸들(IsActive용)로만 노출된다.
+    public sealed class InputContext
     {
-        public readonly InputActionMap Map;
+        internal readonly InputActionMap Map;
         private readonly List<(InputAction action, Action callback)> _bindings = new List<(InputAction, Action)>();
 
         public InputContext(InputActionMap map, IReadOnlyDictionary<string, Action> bindings)

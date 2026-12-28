@@ -16,11 +16,46 @@ public class ButtonManager : MonoBehaviour
 
     private int _selectedIndex = -1;
 
+    // 이 버튼들을 조작하는 화면(예: GameEndManager)이 Load한 input context. 마우스 호버/클릭은 이
+    // context가 맨 위일 때만 받는다(키보드는 입력 스택이 알아서 걸러준다).
+    private InputManager.InputContext _inputContext;
+    private bool _pointersBound;
+
     private void Awake()
     {
         if (buttons == null || buttons.Count == 0)
             buttons = GetComponentsInChildren<ButtonComponent>(true).ToList();
     }
+
+    // 마우스 지원을 켠다: 호버하면 Move처럼 그 버튼으로 선택이 옮겨가고, 클릭하면 그 버튼을 선택한 채
+    // Enter처럼 실행한다. 선택 상태는 이 컴포넌트만 바꾸고 ButtonComponent는 이벤트만 알린다.
+    // 화면을 다시 띄울 때마다 새 context로 불러도 된다(연결은 처음 한 번만 한다).
+    public void SetInputContext(InputManager.InputContext context)
+    {
+        _inputContext = context;
+        if (_pointersBound || buttons == null) return;
+        _pointersBound = true;
+
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            if (buttons[i] == null) continue;
+            int index = i;
+            PointerTarget pointer = PointerTarget.Attach(buttons[i].gameObject, buttons[i].GetPointerArea());
+            pointer.Entered += _ =>
+            {
+                if (IsPointerInputActive() && index != _selectedIndex) Select(index);
+            };
+            pointer.Clicked += _ =>
+            {
+                if (!IsPointerInputActive()) return;
+                Select(index);
+                Enter();
+            };
+        }
+    }
+
+    private bool IsPointerInputActive() =>
+        PlayerInputManager.Instance != null && PlayerInputManager.Instance.IsActive(_inputContext);
 
     public int GetButtonCount() => buttons?.Count ?? 0;
 

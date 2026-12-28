@@ -74,6 +74,52 @@ public class RewardManager : MonoBehaviour
     // MoveSelect1/2를 번갈아 재생한다 — 동시에 여러 화면이 열리지 않으므로 토글을 공유한다.
     private bool _moveSelectToggle;
 
+    // 지금 이 매니저가 Load해 둔 Select context. 마우스 호버/클릭은 EventSystem이 바로 쏘기 때문에,
+    // 키보드처럼 자연히 걸러지지 않는다 — 이 context가 맨 위일 때만 받아들인다.
+    private InputManager.InputContext _inputContext;
+
+    private void LoadSelectInput(Dictionary<string, Action> bindings)
+    {
+        _inputContext = PlayerInputManager.Instance.Load("Select", bindings);
+    }
+
+    private bool IsPointerInputActive() =>
+        PlayerInputManager.Instance != null && PlayerInputManager.Instance.IsActive(_inputContext);
+
+    // 보상 화면의 항목 하나에 마우스를 연결한다: 호버하면 키보드 Left/Right처럼 그 항목으로 선택이
+    // 옮겨가고, 클릭하면 그 항목을 선택한 채 키보드 Select처럼 확정한다. 선택 상태는 전부 이 매니저의
+    // select 함수(onHover)를 통해서만 바뀐다 — 뷰(RewardDisplay/CardVisual)는 이벤트만 알린다.
+    // 항목 오브젝트는 확정 즉시 Destroy되므로 구독 해제는 따로 하지 않는다.
+    private void BindPointer(GameObject root, SpriteRenderer area, int index, Action<int> onHover, Action onClick)
+    {
+        PointerTarget pointer = PointerTarget.Attach(root, area);
+        pointer.Entered += _ =>
+        {
+            if (IsPointerInputActive()) onHover(index);
+        };
+        pointer.Clicked += _ =>
+        {
+            if (!IsPointerInputActive()) return;
+            onHover(index);
+            onClick();
+        };
+    }
+
+    // 3개 화면(보상 종류/카드 획득/강화 후보) 공통 선택 이동. deselect(예전)→select(새) 딱 두 번만,
+    // 이 순서로 불러야 한다 — 팝업을 띄우는 SetSelected가 select될 때마다 곧장 Show를 부르므로, 전체를
+    // 훑으며 i==selectedIndex로 매번 다시 세팅하면(예전 방식) 방금 selected로 켠 것 뒤에 다른 항목의
+    // deselect 호출이 뒤이어 실행되며 Show(null)로 덮어써버렸다.
+    private void ChangeSelection(ref int selectedIndex, int newIndex, Action<int, bool> setSelected)
+    {
+        if (newIndex == selectedIndex) return;
+        setSelected(selectedIndex, false);
+        selectedIndex = newIndex;
+        setSelected(selectedIndex, true);
+        PlayMoveSelectSound();
+    }
+
+    private static int Wrap(int index, int count) => (index % count + count) % count;
+
     private void PlayMoveSelectSound()
     {
         SoundManager.Instance?.Play(_moveSelectToggle ? EffectSound.MoveSelect1 : EffectSound.MoveSelect2);
@@ -95,8 +141,11 @@ public class RewardManager : MonoBehaviour
 
         _rewardDisplaySelectedIndex = 0;
         _rewardDisplays[_rewardDisplaySelectedIndex].SetSelected(true);
+        for (int i = 0; i < _rewardDisplays.Length; i++)
+            BindPointer(_rewardDisplays[i].gameObject, _rewardDisplays[i].GetPointerArea(), i,
+                SelectRewardDisplay, ConfirmRewardSelection);
 
-        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        LoadSelectInput(new Dictionary<string, Action>
         {
             ["Left"]   = () => MoveRewardDisplaySelection(-1),
             ["Right"]  = () => MoveRewardDisplaySelection(1),
@@ -130,20 +179,13 @@ public class RewardManager : MonoBehaviour
     private void MoveRewardDisplaySelection(int delta)
     {
         if (_rewardDisplays == null || _rewardDisplays.Length == 0) return;
+        SelectRewardDisplay(Wrap(_rewardDisplaySelectedIndex + delta, _rewardDisplays.Length));
+    }
 
-        int count = _rewardDisplays.Length;
-        int previous = _rewardDisplaySelectedIndex;
-        _rewardDisplaySelectedIndex = ((_rewardDisplaySelectedIndex + delta) % count + count) % count;
-        if (_rewardDisplaySelectedIndex == previous) return;
-
-        // 팝업을 띄우는 RewardDisplay.SetSelected가 select될 때마다 곧장 Show를 부르므로, 전체를
-        // 훑으며 i==selectedIndex로 매번 다시 세팅하면(예전 방식) 방금 selected로 켠 것 뒤에 다른
-        // 항목의 deselect 호출이 뒤이어 실행되며 Show(null)로 덮어써버렸다 — 그래서 마지막 인덱스를
-        // 고를 때만 팝업이 남고 나머지는 select해도 안 뜨는 것처럼 보였다. deselect(예전)→select(새)
-        // 딱 두 번만, 이 순서로 불러야 한다.
-        _rewardDisplays[previous].SetSelected(false);
-        _rewardDisplays[_rewardDisplaySelectedIndex].SetSelected(true);
-        PlayMoveSelectSound();
+    private void SelectRewardDisplay(int index)
+    {
+        if (_rewardDisplays == null || index < 0 || index >= _rewardDisplays.Length) return;
+        ChangeSelection(ref _rewardDisplaySelectedIndex, index, (i, selected) => _rewardDisplays[i].SetSelected(selected));
     }
 
     // 왼쪽부터 순서대로 카드 획득/삭제/강화에 대응한다.
@@ -171,7 +213,7 @@ public class RewardManager : MonoBehaviour
     {
         PlayerInputManager.Instance.Unload();
         ClearRewardDisplay();
-        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        LoadSelectInput(new Dictionary<string, Action>
         {
             ["Left"]   = () => MoveRewardCardSelection(-1),
             ["Right"]  = () => MoveRewardCardSelection(1),
@@ -197,7 +239,7 @@ public class RewardManager : MonoBehaviour
 
         DeckDisplay deckDisplay = GameManager.SummonDeck(null, popupManager);
 
-        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        LoadSelectInput(new Dictionary<string, Action>
         {
             ["Left"]   = () => deckDisplay.MoveSelectionHorizontal(-1),
             ["Right"]  = () => deckDisplay.MoveSelectionHorizontal(1),
@@ -226,7 +268,7 @@ public class RewardManager : MonoBehaviour
             options[i] = RollFeasibleEnhanceOption(deck);
 
         SelectEnhance(options);
-        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        LoadSelectInput(new Dictionary<string, Action>
         {
             ["Left"]   = () => MoveEnhanceSelection(-1),
             ["Right"]  = () => MoveEnhanceSelection(1),
@@ -410,7 +452,7 @@ public class RewardManager : MonoBehaviour
         PlayerInputManager.Instance.Unload();
 
         DeckDisplay deckDisplay = GameManager.SummonDeck(def => CanEnhance(def, option), popupManager);
-        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        LoadSelectInput(new Dictionary<string, Action>
         {
             ["Left"]   = () => deckDisplay.MoveSelectionHorizontal(-1),
             ["Right"]  = () => deckDisplay.MoveSelectionHorizontal(1),
@@ -444,22 +486,21 @@ public class RewardManager : MonoBehaviour
 
         _enhanceSelectedIndex = 0;
         _enhanceDisplays[_enhanceSelectedIndex].SetSelected(true);
+        for (int i = 0; i < _enhanceDisplays.Length; i++)
+            BindPointer(_enhanceDisplays[i].gameObject, _enhanceDisplays[i].GetPointerArea(), i,
+                SelectEnhanceOption, ShowEnhanceDeckSelection);
     }
 
     private void MoveEnhanceSelection(int delta)
     {
         if (_enhanceDisplays == null || _enhanceDisplays.Length == 0) return;
+        SelectEnhanceOption(Wrap(_enhanceSelectedIndex + delta, _enhanceDisplays.Length));
+    }
 
-        int count = _enhanceDisplays.Length;
-        int previous = _enhanceSelectedIndex;
-        _enhanceSelectedIndex = ((_enhanceSelectedIndex + delta) % count + count) % count;
-        if (_enhanceSelectedIndex == previous) return;
-
-        // MoveRewardDisplaySelection과 같은 이유 — 전체를 훑으며 다시 세팅하지 않고 예전/새 인덱스만
-        // deselect→select 순서로 건드린다.
-        _enhanceDisplays[previous].SetSelected(false);
-        _enhanceDisplays[_enhanceSelectedIndex].SetSelected(true);
-        PlayMoveSelectSound();
+    private void SelectEnhanceOption(int index)
+    {
+        if (_enhanceDisplays == null || index < 0 || index >= _enhanceDisplays.Length) return;
+        ChangeSelection(ref _enhanceSelectedIndex, index, (i, selected) => _enhanceDisplays[i].SetSelected(selected));
     }
 
     // 강화 후보 선택을 확정하고, 표시해뒀던 RewardDisplay 3개를 정리한다.
@@ -515,22 +556,25 @@ public class RewardManager : MonoBehaviour
 
         _rewardCardSelectedIndex = 0;
         _rewardCardInstances[_rewardCardSelectedIndex]?.SetSelected(true);
+        for (int i = 0; i < _rewardCardInstances.Length; i++)
+        {
+            CardVisual visual = _rewardCardInstances[i]?.GetVisual();
+            if (visual == null) continue;
+            BindPointer(visual.gameObject, visual.GetBackgroundRenderer(), i,
+                SelectRewardCard, ApplyRewardCardSelection);
+        }
     }
 
     private void MoveRewardCardSelection(int delta)
     {
         if (_rewardCardInstances == null || _rewardCardInstances.Length == 0) return;
+        SelectRewardCard(Wrap(_rewardCardSelectedIndex + delta, _rewardCardInstances.Length));
+    }
 
-        int count = _rewardCardInstances.Length;
-        int previous = _rewardCardSelectedIndex;
-        _rewardCardSelectedIndex = ((_rewardCardSelectedIndex + delta) % count + count) % count;
-        if (_rewardCardSelectedIndex == previous) return;
-
-        // MoveRewardDisplaySelection과 같은 이유 — 전체를 훑으며 다시 세팅하지 않고 예전/새 인덱스만
-        // deselect→select 순서로 건드린다.
-        _rewardCardInstances[previous]?.SetSelected(false);
-        _rewardCardInstances[_rewardCardSelectedIndex]?.SetSelected(true);
-        PlayMoveSelectSound();
+    private void SelectRewardCard(int index)
+    {
+        if (_rewardCardInstances == null || index < 0 || index >= _rewardCardInstances.Length) return;
+        ChangeSelection(ref _rewardCardSelectedIndex, index, (i, selected) => _rewardCardInstances[i]?.SetSelected(selected));
     }
 
     private CardDefinition ConfirmRewardCard()

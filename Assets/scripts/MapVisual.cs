@@ -39,6 +39,9 @@ public class MapVisual : MonoBehaviour
         _highlight.SetActive(selected);
     }
 
+    // 포인터 판정 영역(PointerTarget.Attach의 area). 루트의 카드 모양 배경 = 표시 전체 크기다.
+    public SpriteRenderer GetPointerArea() => GetComponent<SpriteRenderer>();
+
     public void SetCharacter(CharacterData data)
     {
         if (data == null || MapManager.Instance == null) return;

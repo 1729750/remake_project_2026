@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -44,6 +45,10 @@ public class MainMenuManager : MonoBehaviour
     // ============================================
     private bool inputLoaded = false;
 
+    // Start에서 Load한 Select context. 마우스 호버/클릭은 EventSystem이 바로 쏘기 때문에 키보드처럼
+    // 입력 스택이 걸러주지 않는다 — 이 context가 맨 위일 때만(설정 패널 등이 위에 없을 때만) 받는다.
+    private InputManager.InputContext _inputContext;
+
 
     private void Start()
     {
@@ -52,6 +57,7 @@ public class MainMenuManager : MonoBehaviour
 
         currentIndex = 0;
         UpdateSelection();
+        BindMenuPointers();
 
         SoundManager.Instance?.Play(BgmName.Title);
 
@@ -84,9 +90,86 @@ public class MainMenuManager : MonoBehaviour
                 { "Tutorial", OnInputTutorial }
             };
 
-        PlayerInputManager.Instance.Load("Select", bindings);
+        _inputContext = PlayerInputManager.Instance.Load("Select", bindings);
 
         inputLoaded = true;
+    }
+
+
+    // ============================================
+    // 마우스 지원
+    // 각 메뉴의 루트 Image(targetImages[0], 예: ButtonCollection/Start)에 Button을 붙여 클릭을 받고,
+    // PointerTarget으로 호버를 받는다. 호버하면 Left/Right처럼 하이라이트(hover 스프라이트)가 그 메뉴로
+    // 옮겨가고, 클릭하면 그 메뉴를 선택한 채 Select처럼 실행한다 — 선택 상태(currentIndex)는 전부 이
+    // 클래스가 바꾼다.
+    // 씬에 Button을 미리 붙여둬도 그대로 재사용한다. 단, 그 Button의 OnClick에 인스펙터로 OnClickStart
+    // 등을 또 연결하면 두 번 실행되니 OnClick은 비워둘 것.
+    // ============================================
+
+    private void BindMenuPointers()
+    {
+        if (menuItems == null) return;
+
+        for (int i = 0; i < menuItems.Length; i++)
+        {
+            Image rootImage = menuItems[i]?.targetImages != null && menuItems[i].targetImages.Length > 0
+                ? menuItems[i].targetImages[0]
+                : null;
+            if (rootImage == null) continue;
+
+            int index = i;
+            GameObject root = rootImage.gameObject;
+
+            Button button = root.GetComponent<Button>();
+            if (button == null)
+                button = root.AddComponent<Button>();
+            button.targetGraphic = rootImage;
+            // 하이라이트는 MenuItem의 hover 스프라이트 교체로 하므로 Button 자체 색 전환은 끈다.
+            button.transition = Selectable.Transition.None;
+            // 키보드 이동은 PlayerInputManager(Left/Right)가 담당한다 — EventSystem 내비게이션과 겹치지 않게 끈다.
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            button.onClick.AddListener(() => OnPointerClickMenu(index));
+
+            PointerTarget.Attach(root, null).Entered += _ => OnPointerEnterMenu(index);
+        }
+    }
+
+    private bool CanAcceptPointerInput()
+    {
+        if (settingsPanel != null && settingsPanel.activeSelf)
+            return false;
+
+        return PlayerInputManager.Instance != null &&
+               PlayerInputManager.Instance.IsActive(_inputContext);
+    }
+
+    private void OnPointerEnterMenu(int index)
+    {
+        if (!CanAcceptPointerInput() || index == currentIndex)
+            return;
+
+        currentIndex = index;
+        UpdateSelection();
+        PlayMoveSelectSound();
+    }
+
+    private void OnPointerClickMenu(int index)
+    {
+        // 클릭하면 EventSystem이 이 Button을 selected로 잡아둔다. 그대로 두면 이후 Enter/Space(UI Submit)가
+        // 이 Button을 한 번 더 눌러, PlayerInputManager의 Select와 겹쳐 두 번 실행될 수 있다.
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(null);
+
+        if (!CanAcceptPointerInput())
+            return;
+
+        if (index != currentIndex)
+        {
+            currentIndex = index;
+            UpdateSelection();
+        }
+
+        SelectCurrentMenu();
     }
 
 

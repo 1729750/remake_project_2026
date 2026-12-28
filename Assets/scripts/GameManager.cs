@@ -285,7 +285,8 @@ public class GameManager : MonoBehaviour
     public void ShowEnemySelection()
     {
         SetGameState(GameState.SelectEnemy);
-        PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
+        // 마우스 호버/클릭도 이 context가 맨 위일 때만 받도록 mapManager에 넘긴다.
+        InputManager.InputContext selectionContext = PlayerInputManager.Instance.Load("Select", new Dictionary<string, Action>
         {
             ["Left"]     = () => mapManager.MoveSelection(-1),
             ["Right"]    = () => mapManager.MoveSelection(1),
@@ -293,6 +294,7 @@ public class GameManager : MonoBehaviour
             ["Select"]   = mapManager.ConfirmSelection,
             ["ViewDeck"] = () => playerDeckPanel?.Open(),
         });
+        mapManager.SetSelectionInputContext(selectionContext);
 
         if (mapManager.GetCurrentRound() >= BossRound && bossCandidates != null && bossCandidates.Length > 0)
         {

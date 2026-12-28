@@ -45,6 +45,9 @@ public class CharacterManager: MonoBehaviour
     private QueueManager _queueManager;
     private GameObjectPool _cardPool;
     private Coroutine _defenseIndicatorCoroutine;
+    // CharacterInit에서 load한 전투 입력 context. 손패 카드 클릭은 이 context가 맨 위일 때만 받는다
+    // (설정 패널 등 다른 화면이 위에 떠 있으면 키보드 PlayCard1..4처럼 같이 막힌다).
+    private InputManager.InputContext _battleInputContext;
 
     private bool _isGuard = false;
     public bool GetIsGuard() => _isGuard;
@@ -79,7 +82,7 @@ public class CharacterManager: MonoBehaviour
         if (playerControlled)
         {
             
-            PlayerInputManager.Instance.Load("Battle", new Dictionary<string, Action>
+            _battleInputContext = PlayerInputManager.Instance.Load("Battle", new Dictionary<string, Action>
             {
                 ["PlayCard1"] = () => SelectCard(0),
                 ["PlayCard2"] = () => SelectCard(1),
@@ -234,6 +237,11 @@ public class CharacterManager: MonoBehaviour
             defenseIndicator.SetActive(false);
         _defenseIndicatorCoroutine = null;
     }
+
+    // 마우스(손패 카드 클릭)를 받아들일지: 플레이어 쪽이고, 전투 입력 context가 맨 위일 때만.
+    // 적 손패 클릭이나 설정 패널 등이 위에 떠 있을 때의 클릭은 여기서 걸러진다.
+    public bool IsPointerInputActive() =>
+        playerControlled && PlayerInputManager.Instance != null && PlayerInputManager.Instance.IsActive(_battleInputContext);
 
     public void SelectCard(int index)
     {

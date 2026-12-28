@@ -31,6 +31,8 @@ namespace UnityEngine
 
     public class Sprite : Object { }
 
+    public class SpriteRenderer : Object { }
+
     public class Transform : IEnumerable
     {
         public Vector3 position;

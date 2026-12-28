@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -7,6 +8,10 @@ public class HandManager
     private readonly CardInstance[] _hand = new CardInstance[HandSize];
     private int _selectedIndex = -1;
     private readonly GameObject[] _cardObjects = new GameObject[HandSize];
+    // 손패 슬롯별 카드의 PointerTarget. 카드 오브젝트는 풀에서 손패/큐/상대 손패를 오가며 재활용되므로,
+    // 손패에 들어올 때 구독하고 떠날 때(DetachPointer) 반드시 해제한다 — 안 그러면 큐로 넘어간 카드의
+    // 클릭이 이 손패로 들어오거나, 같은 오브젝트가 다시 손패에 오면 이중 구독된다.
+    private readonly PointerTarget[] _pointerTargets = new PointerTarget[HandSize];
 
     private readonly CharacterManager _characterManager;
     private readonly Transform[] _slots;
@@ -69,6 +74,28 @@ public class HandManager
         _hand[i].SetFace(_isHandVisualized);
         _hand[i].RefreshDisplay(_characterManager);
         _cardObjects[i] = obj;
+
+        PointerTarget pointer = PointerTarget.Attach(obj, visual.GetBackgroundRenderer());
+        pointer.Clicked += OnCardClicked;
+        _pointerTargets[i] = pointer;
+    }
+
+    // 손패 i번 슬롯 카드 클릭 = 키보드 PlayCard(i+1)과 똑같이 CharacterManager.SelectCard(i)를 부른다
+    // (바로 낼 수 있으면 사용, 아니면 예약 — 판단은 전부 SelectCard 쪽). 단, 플레이어 쪽 손패이고 지금
+    // 전투 입력을 받을 차례일 때만이다 — 키보드는 입력 스택이 걸러주지만 마우스는 직접 확인해야 한다.
+    private void OnCardClicked(PointerTarget target)
+    {
+        int index = Array.IndexOf(_pointerTargets, target);
+        if (index < 0 || !_characterManager.IsPointerInputActive()) return;
+        _characterManager.SelectCard(index);
+    }
+
+    // 카드가 손패 i번 슬롯을 떠날 때(큐로 편입/덱으로 반환/전투 종료) 부른다.
+    private void DetachPointer(int i)
+    {
+        if (_pointerTargets[i] == null) return;
+        _pointerTargets[i].Clicked -= OnCardClicked;
+        _pointerTargets[i] = null;
     }
 
     // 매 턴 종료마다 CharacterManager가 호출해, 손패 카드들의 비용/효과 표시를 현재 버프 상태에 맞게 갱신한다.
@@ -97,6 +124,7 @@ public class HandManager
             
             _characterManager.ReturnToDeck(_hand[i]);
             _hand[i] = null;
+            DetachPointer(i);
             if (_cardObjects[i] != null)
             {
                 _cardPool?.Release(_cardObjects[i]);
@@ -112,6 +140,7 @@ public class HandManager
         for (int i = 0; i < HandSize; i++)
         {
             _hand[i] = null;
+            DetachPointer(i);
             if (_cardObjects[i] != null)
             {
                 _cardPool?.Release(_cardObjects[i]);
@@ -176,6 +205,7 @@ public class HandManager
         {
             SoundManager.Instance?.Play(EffectSound.UseCard);
             card.SetSelected(false);
+            DetachPointer(index);
             _cardObjects[index] = null;
             _hand[index] = null;
             if (_selectedIndex == index)

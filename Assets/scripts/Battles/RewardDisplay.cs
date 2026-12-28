@@ -30,8 +30,14 @@ public class RewardDisplay : MonoBehaviour
         RefreshPopupVisibility();
     }
 
+    private SpriteRenderer _card;
+
+    // 포인터 판정 영역(PointerTarget.Attach의 area). 카드 모양 배경 = 패널 전체 크기다.
+    public SpriteRenderer GetPointerArea() => _card;
+
     private void Awake()
     {
+        _card = transform.Find("Card").GetComponent<SpriteRenderer>();
         _highlight = transform.Find("Card/HighLight").gameObject;
         _highlight.SetActive(false);
 
