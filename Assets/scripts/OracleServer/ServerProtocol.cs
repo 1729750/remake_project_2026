@@ -12,6 +12,7 @@ public sealed class ClientMessage
     public string name;
     public string code;
     public int index;
+    public int round;
     public string message;
 
     public static ClientMessage Hello(string name) => new ClientMessage { type = "hello", name = name };
@@ -21,10 +22,10 @@ public sealed class ClientMessage
     public static ClientMessage Ping() => new ClientMessage { type = "ping" };
 
     /// <summary>카드 선택 단계: 제시된 3장 중 index번.</summary>
-    public static ClientMessage Pick(int index) => new ClientMessage { type = "pick", index = index };
+    public static ClientMessage Pick(int index, int round) => new ClientMessage { type = "pick", index = index, round = round };
 
     /// <summary>카드 선택 단계: 이번 라운드는 받지 않는다.</summary>
-    public static ClientMessage Skip() => new ClientMessage { type = "skip" };
+    public static ClientMessage Skip(int round) => new ClientMessage { type = "skip", round = round };
 
     /// <summary>전투: 0~3 손패 카드, -2 리드로우, -1 가드 토글.</summary>
     public static ClientMessage Play(int index) => new ClientMessage { type = "play", index = index };

@@ -11,6 +11,12 @@ public static class Draft
 {
     public const int Rounds = 10;
 
+    /// <summary>선택 단계가 끝났을 때 빈 덱에만 기본 공격 카드 한 장을 지급한다.</summary>
+    public static void EnsurePlayableDeck(List<CardDef> deck, CardLibrary library)
+    {
+        if (deck.Count == 0) deck.Add(library.Get("attack"));
+    }
+
     /// <summary>강화할 카드가 없으면 그 칸은 카드 추가로 바뀐다.</summary>
     public static PickOption[] RollOptions(IReadOnlyList<CardDef> deck, CardLibrary library, Random random)
     {

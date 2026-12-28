@@ -111,10 +111,10 @@ app.Map("/ws", async (HttpContext context, RoomManager rooms, ILogger<Program> l
                         player.Send(new ServerMessage("pong"));
                         break;
                     case "pick":
-                        rooms.Pick(player, message.Index);
+                        rooms.Pick(player, message.Index, message.Round);
                         break;
                     case "skip":
-                        rooms.Skip(player);
+                        rooms.Skip(player, message.Round);
                         break;
                     case "play":
                         rooms.Play(player, message.Index);

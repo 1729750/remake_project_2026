@@ -282,6 +282,12 @@ public static class OracleNetDiagnostics
     /// </summary>
     public static async Task<string> ProbeHealthAsync(string webSocketUrl, float timeoutSeconds = 3f)
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // /health 응답은 CORS가 허용되지 않을 수 있으므로 브라우저의 HTTP 실패를
+        // 서버 중단으로 단정하지 않는다. WebSocket 핸드셰이크 오류는 별도로 기록한다.
+        await Task.Yield();
+        return "/health 자동 확인 생략 (WebGL: CORS/혼합 콘텐츠 제한). 브라우저 Console/Network 또는 서버 로그를 확인하세요.";
+#else
         string healthUrl;
         try
         {
@@ -320,6 +326,7 @@ public static class OracleNetDiagnostics
             return $"/health → 실패 ({started.ElapsedMilliseconds}ms): {described.Summary}\n" +
                    (string.IsNullOrEmpty(described.Hint) ? string.Empty : $"  ⇒ {described.Hint}");
         }
+#endif
     }
 }
 

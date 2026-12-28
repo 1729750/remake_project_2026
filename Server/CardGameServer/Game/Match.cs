@@ -12,7 +12,7 @@ public enum MatchPhase { Picking, Countdown, Battle, Finished }
 public sealed class Match
 {
     public const int PickRounds = Draft.Rounds;
-    public const double PickSeconds = 15;
+    public const double PickSeconds = 5;
     public const double CountdownSeconds = 3;   // Unity BattleManager.startDelay
     public const double TurnSeconds = 1.5;      // SinglePlayMode 씬의 turnDuration
 
@@ -34,10 +34,10 @@ public sealed class Match
         get { lock (gate) return phase == MatchPhase.Finished; }
     }
 
-    private sealed class Seat(PlayerConnection player, IEnumerable<CardDef> startDeck)
+    private sealed class Seat(PlayerConnection player)
     {
         public PlayerConnection Player { get; } = player;
-        public List<CardDef> Deck { get; } = startDeck.ToList();
+        public List<CardDef> Deck { get; } = new();
         public PickOption[] Offers { get; set; } = [];
         public bool Picked { get; set; }
         public bool WantsRematch { get; set; }
@@ -47,7 +47,7 @@ public sealed class Match
     public Match(CardLibrary library, PlayerConnection first, PlayerConnection second)
     {
         this.library = library;
-        seats = [new Seat(first, library.StartDeck), new Seat(second, library.StartDeck)];
+        seats = [new Seat(first), new Seat(second)];
     }
 
     public void Start()
@@ -78,9 +78,9 @@ public sealed class Match
             switch (phase)
             {
                 case MatchPhase.Picking:
-                    // 시간 안에 못 고른 사람은 무작위로 골라 준다
+                    // 시간 안에 못 고른 사람은 이번 라운드를 건너뛴다.
                     foreach (Seat seat in seats.Where(s => !s.Picked))
-                        Pick(seat, random.Next(seat.Offers.Length));
+                        seat.Picked = true;
                     AdvancePicking();
                     break;
 
@@ -104,12 +104,13 @@ public sealed class Match
     // Input
     // =========================================================
 
-    public void HandlePick(PlayerConnection player, int index)
+    public void HandlePick(PlayerConnection player, int index, int? expectedRound = null)
     {
         lock (gate)
         {
             Seat? seat = Find(player);
             if (seat == null || phase != MatchPhase.Picking || seat.Picked) return;
+            if (expectedRound.HasValue && expectedRound.Value != round) return;
             if (index < 0 || index >= seat.Offers.Length) return;
 
             Pick(seat, index);
@@ -120,12 +121,13 @@ public sealed class Match
     }
 
     /// <summary>이번 라운드는 카드를 받지 않는다.</summary>
-    public void HandleSkip(PlayerConnection player)
+    public void HandleSkip(PlayerConnection player, int? expectedRound = null)
     {
         lock (gate)
         {
             Seat? seat = Find(player);
             if (seat == null || phase != MatchPhase.Picking || seat.Picked) return;
+            if (expectedRound.HasValue && expectedRound.Value != round) return;
 
             seat.Picked = true;
             if (seats.All(s => s.Picked))
@@ -212,6 +214,10 @@ public sealed class Match
             StartPickRound();
             return;
         }
+
+        // 선택한 카드만 사용한다. 전 라운드를 건너뛴 경우에만 기본 공격 한 장을 지급한다.
+        foreach (Seat seat in seats)
+            Draft.EnsurePlayableDeck(seat.Deck, library);
 
         phase = MatchPhase.Countdown;
         timeLeft = CountdownSeconds;

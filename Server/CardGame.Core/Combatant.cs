@@ -182,6 +182,7 @@ public sealed class Combatant
     {
         for (int i = 0; i < HandSize; i++)
         {
+            if (deck.Count == 0) return;
             if (Hand[i] == null)
                 Hand[i] = DrawCard();
         }

@@ -83,7 +83,7 @@ public static class WebApp
             {
                 c.Name, c.Cost, c.Cooldown, cardType = c.CardType.ToString(),
                 effects = c.Effects.Select(e => new { type = e.Type.ToString(), e.Magnitude, target = e.Target.ToString() }),
-                inStartDeck = sim.Library.StartDeck.Count(s => s.Name == c.Name),
+                inStartDeck = 0, // 멀티 draft는 빈 덱에서 시작한다 (0장일 때만 전투 직전 기본 공격 지급).
             }),
             prices = Enum.GetValues<EffectType>().Select(t => new
             {
