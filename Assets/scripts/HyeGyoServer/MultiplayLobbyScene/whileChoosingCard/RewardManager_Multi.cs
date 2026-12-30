@@ -9,13 +9,9 @@ public sealed class RewardManager_Multi :
     [SerializeField]
     private NetworkMatchBridge networkMatchBridge;
 
-    [Header("UI")]
-    [SerializeField]
-    private Sprite[] rewardSprites;
+    private GameObject cardPrefab;
 
-    private GameObject rewardDisplayPrefab;
-
-    private RewardDisplay[]
+    private CardVisual[]
         enhanceDisplays;
 
     private EnhanceOptionNetData[]
@@ -27,11 +23,11 @@ public sealed class RewardManager_Multi :
 
     private void Awake()
     {
-        if (rewardDisplayPrefab == null)
+        if (cardPrefab == null)
         {
-            rewardDisplayPrefab =
+            cardPrefab =
                 Resources.Load<GameObject>(
-                    "Prefabs/RewardDisplay"
+                    "Prefabs/Card"
                 );
         }
     }
@@ -112,7 +108,7 @@ public sealed class RewardManager_Multi :
         }
 
         enhanceDisplays =
-            new RewardDisplay[
+            new CardVisual[
                 enhanceOptions.Length
             ];
 
@@ -122,27 +118,21 @@ public sealed class RewardManager_Multi :
         {
             GameObject obj =
                 Instantiate(
-                    rewardDisplayPrefab,
+                    cardPrefab,
                     transform
                 );
 
-            RewardDisplay display =
+            CardVisual display =
                 obj.GetComponent<
-                    RewardDisplay>();
+                    CardVisual>();
 
             enhanceDisplays[i] =
                 display;
 
-            Sprite sprite =
-                rewardSprites != null &&
-                i < rewardSprites.Length
-                    ? rewardSprites[i]
-                    : null;
-
-            display.Init(
-                "",
-                sprite
-            );
+            display.SetFace(true);
+            display.SetLayer("UI");
+            display.transform.localScale =
+                Vector3.one * 4f;
 
             CardUpgrade uiUpgrade =
                 enhanceOptions[i]
@@ -154,17 +144,9 @@ public sealed class RewardManager_Multi :
         }
 
         // 기존 RewardManager와 같은 배치
-        SpriteRenderer card =
-            enhanceDisplays[0]
-                .transform
-                .Find("Card")
-                ?.GetComponent<
-                    SpriteRenderer>();
-
         float spacing =
-            (card != null
-                ? card.bounds.size.x
-                : 1f) * 2f;
+            enhanceDisplays[0]
+                .GetBackgroundSize().x * 2f;
 
         for (int i = 0;
              i < enhanceDisplays.Length;
@@ -261,7 +243,7 @@ public sealed class RewardManager_Multi :
             return;
 
         foreach (
-            RewardDisplay display
+            CardVisual display
             in enhanceDisplays)
         {
             if (display != null)

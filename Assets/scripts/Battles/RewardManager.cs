@@ -14,8 +14,9 @@ using UnityEngine;
 //
 // RewardDisplay(카드 획득/삭제/강화, 왼쪽부터 순서대로) 프리팹을 3번 instantiate해서
 // transform의 직속 자식으로 붙이고 _rewardDisplays로 추적한다. 확정 즉시 3개 다 파괴한다
-// (다음 보상 라운드에 다시 새로 instantiate). "카드 획득" 흐름이 확정되면 카드 오브젝트도
-// 마찬가지로 transform의 직속 자식으로 생성된다.
+// (다음 보상 라운드에 다시 새로 instantiate). RewardDisplay는 이 첫 화면(보상 방식 선택)에만 쓰고,
+// 그 다음 화면의 카드 획득 후보/강화 후보는 Card 프리팹(CardVisual)을 transform의 직속 자식으로
+// 생성해 RewardDisplay와 같은 방식(ArrangeInRow)으로 늘어놓는다.
 public class RewardManager : MonoBehaviour
 {
     public static RewardManager Instance { get; private set; }
@@ -26,8 +27,8 @@ public class RewardManager : MonoBehaviour
     // 카드 획득 후보 풀. RewardCard()가 매번 이 중 3개를 중복 없이 랜덤으로 뽑아 보여준다.
     // GameManager.GenerateRandomEnemy도 GetRewardCards()로 이 풀을 그대로 가져다 쓴다.
     [SerializeField] private CardDefinition[] rewardCards;
-    // 보상 화면(카드 획득/삭제/강화) 전용 팝업 인스턴스. 이 화면에서 만드는 CardVisual/RewardDisplay/
-    // DeckDisplay에 전부 이 인스턴스를 넘긴다(씬 전역 static Instance 대신).
+    // 보상 화면(카드 획득/삭제/강화) 전용 팝업 인스턴스. 이 화면에서 만드는 CardVisual/DeckDisplay에
+    // 전부 이 인스턴스를 넘긴다(씬 전역 static Instance 대신).
     [SerializeField] private PopupManager popupManager;
 
     public CardDefinition[] GetRewardCards() => rewardCards;
@@ -36,6 +37,7 @@ public class RewardManager : MonoBehaviour
     private RewardDisplay[] _rewardDisplays;
     private int _rewardDisplaySelectedIndex;
 
+    private const float CardScale = 4f;
     private GameObject _cardPrefab;
     private CardInstance[] _rewardCardInstances;
     private int _rewardCardSelectedIndex;
@@ -67,8 +69,11 @@ public class RewardManager : MonoBehaviour
     private const int MaxFeasibleRollAttempts = 100;
 
     private CardUpgrade[] _enhanceOptions;
-    private RewardDisplay[] _enhanceDisplays;
+    private CardVisual[] _enhanceVisuals;
     private int _enhanceSelectedIndex;
+
+    // 카드 제거/강화 대상을 고르는 동안 떠 있는 DeckDisplay. 이 오브젝트의 자식이 아니라서 따로 들고 있는다.
+    private DeckDisplay _deckDisplay;
 
     // 아래 3개 화면(보상 종류/카드 획득/강화 후보) 전부 WASD(Left/Right)로 선택을 옮길 때
     // MoveSelect1/2를 번갈아 재생한다 — 동시에 여러 화면이 열리지 않으므로 토글을 공유한다.
@@ -164,16 +169,37 @@ public class RewardManager : MonoBehaviour
         for (int i = 0; i < labels.Length; i++)
         {
             displays[i] = Instantiate(_rewardDisplayPrefab, transform).GetComponent<RewardDisplay>();
-            displays[i].SetPopupManager(popupManager);
-            displays[i].Init(labels[i],rewardSprites[i]);
+            displays[i].Init(labels[i], rewardSprites[i]);
         }
 
-        SpriteRenderer card = displays[0].transform.Find("Card")?.GetComponent<SpriteRenderer>();
-        float spacing = (card != null ? card.bounds.size.x : 1f) * 2f;
-        for (int i = 0; i < displays.Length; i++)
-            displays[i].transform.localPosition = new Vector3((i - (labels.Length - 1) / 2f) * spacing, 0f, 0f);
-
+        ArrangeInRow(displays, displays[0].GetPointerArea().bounds.size.x);
         return displays;
+    }
+
+    // items를 가운데 정렬로 좌우로 나란히 늘어놓는다. 간격은 항목 하나 너비(itemWidth)의 2배.
+    // null인 항목은 자리만 비워 둔다.
+    private static void ArrangeInRow(IReadOnlyList<Component> items, float itemWidth)
+    {
+        float spacing = itemWidth * 2f;
+        for (int i = 0; i < items.Count; i++)
+            if (items[i] != null)
+                items[i].transform.localPosition = new Vector3((i - (items.Count - 1) / 2f) * spacing, 0f, 0f);
+    }
+
+    // Card 프리팹을 보상 화면용(앞면, UI 레이어)으로 transform의 직속 자식에 instantiate한다.
+    // 내용(CardInstance.SetVisual 또는 CardVisual.SetUpgrade)은 호출부가 채운다.
+    private CardVisual SpawnCardVisual()
+    {
+        if (_cardPrefab == null)
+            _cardPrefab = Resources.Load<GameObject>("Prefabs/Card");
+        if (_cardPrefab == null) return null;
+
+        CardVisual visual = Instantiate(_cardPrefab, transform).GetComponent<CardVisual>();
+        visual.SetPopupManager(popupManager);
+        visual.SetFace(true);
+        visual.SetLayer("UI");
+        visual.transform.localScale = Vector3.one * CardScale;
+        return visual;
     }
 
     private void MoveRewardDisplaySelection(int delta)
@@ -238,6 +264,7 @@ public class RewardManager : MonoBehaviour
         ClearRewardDisplay();
 
         DeckDisplay deckDisplay = GameManager.SummonDeck(null, popupManager);
+        _deckDisplay = deckDisplay;
 
         LoadSelectInput(new Dictionary<string, Action>
         {
@@ -452,6 +479,7 @@ public class RewardManager : MonoBehaviour
         PlayerInputManager.Instance.Unload();
 
         DeckDisplay deckDisplay = GameManager.SummonDeck(def => CanEnhance(def, option), popupManager);
+        _deckDisplay = deckDisplay;
         LoadSelectInput(new Dictionary<string, Action>
         {
             ["Left"]   = () => deckDisplay.MoveSelectionHorizontal(-1),
@@ -468,53 +496,70 @@ public class RewardManager : MonoBehaviour
         deckDisplay.SelectFirst();
     }
 
-    // RewardDisplay 오른쪽 패널(카드 강화)에서 뽑아둔 강화 후보 CardEffect 3개를 보여준다.
-    // RewardText는 비워 두고, 각 후보는 RewardDisplay 정 가운데의 effectDisplay(아이콘+수치)로 표기한다.
+    // RewardDisplay 오른쪽 패널(카드 강화)에서 뽑아둔 강화 후보 3개를 Card 프리팹으로 보여준다.
+    // 표시 내용(효과, cost/cooldown 증감량)은 CardVisual.SetUpgrade가 채운다.
     private void SelectEnhance(CardUpgrade[] options)
     {
         _enhanceOptions = options;
-
-        string[] labels = new string[options.Length];
-        for (int i = 0; i < labels.Length; i++)
-            labels[i] = "";
-
-        _enhanceDisplays = CreateRewardDisplayRow(labels);
-        if (_enhanceDisplays == null) return;
-
-        for (int i = 0; i < options.Length; i++)
-            _enhanceDisplays[i].SetUpgrade(options[i]);
-
         _enhanceSelectedIndex = 0;
-        _enhanceDisplays[_enhanceSelectedIndex].SetSelected(true);
-        for (int i = 0; i < _enhanceDisplays.Length; i++)
-            BindPointer(_enhanceDisplays[i].gameObject, _enhanceDisplays[i].GetPointerArea(), i,
+
+        CardVisual[] visuals = new CardVisual[options.Length];
+        for (int i = 0; i < options.Length; i++)
+        {
+            visuals[i] = SpawnCardVisual();
+            if (visuals[i] == null) return;
+            visuals[i].SetUpgrade(options[i]);
+        }
+        _enhanceVisuals = visuals;
+        ArrangeInRow(visuals, visuals[0].GetBackgroundSize().x);
+
+        visuals[_enhanceSelectedIndex].SetSelected(true);
+        for (int i = 0; i < visuals.Length; i++)
+            BindPointer(visuals[i].gameObject, visuals[i].GetBackgroundRenderer(), i,
                 SelectEnhanceOption, ShowEnhanceDeckSelection);
     }
 
     private void MoveEnhanceSelection(int delta)
     {
-        if (_enhanceDisplays == null || _enhanceDisplays.Length == 0) return;
-        SelectEnhanceOption(Wrap(_enhanceSelectedIndex + delta, _enhanceDisplays.Length));
+        if (_enhanceVisuals == null || _enhanceVisuals.Length == 0) return;
+        SelectEnhanceOption(Wrap(_enhanceSelectedIndex + delta, _enhanceVisuals.Length));
     }
 
     private void SelectEnhanceOption(int index)
     {
-        if (_enhanceDisplays == null || index < 0 || index >= _enhanceDisplays.Length) return;
-        ChangeSelection(ref _enhanceSelectedIndex, index, (i, selected) => _enhanceDisplays[i].SetSelected(selected));
+        if (_enhanceVisuals == null || index < 0 || index >= _enhanceVisuals.Length) return;
+        ChangeSelection(ref _enhanceSelectedIndex, index, (i, selected) => _enhanceVisuals[i].SetSelected(selected));
     }
 
-    // 강화 후보 선택을 확정하고, 표시해뒀던 RewardDisplay 3개를 정리한다.
+    // 강화 후보 선택을 확정하고, 표시해뒀던 카드 3개를 정리한다.
     private CardUpgrade ConfirmEnhanceSelection()
     {
         CardUpgrade selected = _enhanceOptions[_enhanceSelectedIndex];
 
-        if (_enhanceDisplays != null)
-            foreach (RewardDisplay display in _enhanceDisplays)
-                if (display != null) Destroy(display.gameObject);
-        _enhanceDisplays = null;
-        _enhanceOptions = null;
+        ClearEnhanceOptions();
 
         return selected;
+    }
+
+    private void ClearEnhanceOptions()
+    {
+        if (_enhanceVisuals != null)
+            foreach (CardVisual visual in _enhanceVisuals)
+                if (visual != null) Destroy(visual.gameObject);
+        _enhanceVisuals = null;
+        _enhanceOptions = null;
+    }
+
+    // 보상을 확정하지 않고 화면을 중단할 때(디버그 메뉴) 어느 단계에 있었든 남은 오브젝트를 전부 치운다.
+    // 입력 context는 건드리지 않는다 — 호출부(GameManager)가 stack 전체를 비운다.
+    public void ResetScreen()
+    {
+        ClearRewardDisplay();
+        ClearRewardCard();
+        ClearEnhanceOptions();
+        if (_deckDisplay != null) Destroy(_deckDisplay.gameObject);
+        _deckDisplay = null;
+        if (popupManager != null) popupManager.Hide();
     }
 
     // rewardCards에 맞는 카드 오브젝트를 만들어 transform의 직속 자식으로 그대로 넣는다.
@@ -522,37 +567,23 @@ public class RewardManager : MonoBehaviour
     {
         ClearRewardCard();
 
-        if (_cardPrefab == null)
-            _cardPrefab = Resources.Load<GameObject>("Prefabs/Card");
-        if (_cardPrefab == null) return;
-
         _rewardCardInstances = new CardInstance[cardOptions.Length];
+        CardVisual[] visuals = new CardVisual[cardOptions.Length];
         for (int i = 0; i < cardOptions.Length; i++)
         {
             if (cardOptions[i] == null) continue;
 
-            GameObject obj = Instantiate(_cardPrefab, transform);
-            var visual = obj.GetComponent<CardVisual>();
-            if (visual == null)
-                visual = obj.AddComponent<CardVisual>();
-            visual.SetPopupManager(popupManager);
+            visuals[i] = SpawnCardVisual();
+            if (visuals[i] == null) continue;
 
             // 아직 소유자가 없는 카드라 owner 없이 표시 전용 CardInstance로 감싼다
-            var instance = new CardInstance(cardOptions[i], null);
-            instance.SetVisual(visual);
-            instance.SetFace(true);
-            instance.SetLayer("UI");
-            obj.transform.localScale = Vector3.one*4;
-            _rewardCardInstances[i] = instance;
+            _rewardCardInstances[i] = new CardInstance(cardOptions[i], null);
+            _rewardCardInstances[i].SetVisual(visuals[i]);
         }
 
-        float spacing = (_rewardCardInstances.Length > 0 && _rewardCardInstances[0] != null
-            ? _rewardCardInstances[0].GetBackgroundSize().x : 1f) * 2f;
-        for (int i = 0; i < _rewardCardInstances.Length; i++)
-        {
-            if (_rewardCardInstances[i] == null) continue;
-            _rewardCardInstances[i].GetVisual().transform.localPosition = new Vector3((i - (cardOptions.Length - 1) / 2f) * spacing, 0f, 0f);
-        }
+        CardVisual firstVisual = visuals.FirstOrDefault(visual => visual != null);
+        if (firstVisual == null) return;
+        ArrangeInRow(visuals, firstVisual.GetBackgroundSize().x);
 
         _rewardCardSelectedIndex = 0;
         _rewardCardInstances[_rewardCardSelectedIndex]?.SetSelected(true);

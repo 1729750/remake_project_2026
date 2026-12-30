@@ -238,14 +238,21 @@ public class BattleManager:MonoBehaviour
         _nextTurnEndIsFirst = !_nextTurnEndIsFirst;
     }
 
+    // 전투 진행을 멈추고 손패/큐를 비운다. 승패 처리와 화면 전환은 하지 않는다 — NotifyDefeat의 첫 단계이자,
+    // 디버그 메뉴가 전투를 승패 없이 중단할 때 GameManager가 직접 부르는 지점.
+    public void FinishBattle()
+    {
+        SetState(BattleState.BattleFinish);
+        _nextTurnEndIsFirst = true;
+        playerCharacterManager.ClearHandAndQueue();
+        enemyCharacterManager.ClearHandAndQueue();
+    }
+
     public void NotifyDefeat(CharacterManager loser)
     {
         if (CurrentState != BattleState.BattleFinish)
         {
-            SetState(BattleState.BattleFinish);
-            _nextTurnEndIsFirst = true;
-            playerCharacterManager.ClearHandAndQueue();
-            enemyCharacterManager.ClearHandAndQueue();
+            FinishBattle();
             // battleBGM은 전투가 끝나는 이 시점부터 다음 BattleStart(OnBattleStarted가 다시
             // BgmName.BattleBGM을 틀 때)까지 나오지 않아야 하므로 여기서 완전히 멈춘다.
             SoundManager.Instance?.StopBgm();

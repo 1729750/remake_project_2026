@@ -100,6 +100,26 @@ public class CardVisual : MonoBehaviour
         RefreshPopupVisibility();
     }
 
+    // 강화 후보(CardUpgrade) 하나를 카드 모양으로 표시한다. 실제 카드가 아니라 변화량이므로 그림은 비우고,
+    // cost/cooldown 자리에는 부호를 붙인 증감량을, effect 슬롯에는 추가될 효과 하나만 넣는다.
+    public void SetUpgrade(CardUpgrade upgrade)
+    {
+        CardEffect cardEffect = upgrade.effect;
+
+        ApplyCardTypeBackground(cardEffect.GetAppliedCategory() == EffectCategory.Continuous
+            ? CardType.Continuous
+            : CardType.Instant);
+        _sprite.sprite = null;
+        SetCostText(FormatDelta(upgrade.costDelta));
+        SetCooldownText(FormatDelta(upgrade.cooldownDelta));
+        RefreshEffectDisplays(new List<CardEffect> { cardEffect });
+
+        _pendingEffectTypes = new List<EffectType> { cardEffect.GetEffect().GetEffectType() };
+        RefreshPopupVisibility();
+    }
+
+    private static string FormatDelta(int delta) => delta > 0 ? $"+{delta}" : delta.ToString();
+
     private void ApplyCardTypeBackground(CardType cardType)
     {
         int index = (int)cardType;

@@ -14,6 +14,7 @@ public class InputManager : MonoBehaviour
     // map을 쓰는 호출부가 동시에(예: 맵 화면 위에 플레이어 덱 패널이 겹쳐 뜬 경우) LoadOverlay를
     // 걸어도 서로를 밀어내지 않고 각자 쌓인다 — 제일 위(가장 최근에 Enable된 화면)만 폴링된다.
     private readonly Dictionary<string, Stack<InputContext>> _overlayStacks = new Dictionary<string, Stack<InputContext>>();
+    private readonly List<InputContext> _overlayPollBuffer = new List<InputContext>();
 
     // mapName의 액션들 중 bindings에 값이 있는 것만 연결해 새 context를 만들어 stack에 쌓는다.
     // 이전까지 맨 위였던 context의 map은 비활성화되고, 새로 올라온 context의 map만 활성화된다.
@@ -52,6 +53,13 @@ public class InputManager : MonoBehaviour
             _stack.Peek().Map.Enable();
     }
 
+    // stack을 전부 비운다. 어떤 화면들이 쌓여 있는지 모르는 채로 화면을 강제로 갈아치울 때(디버그 메뉴) 쓴다.
+    public void UnloadAll()
+    {
+        while (_stack.Count > 0)
+            Unload();
+    }
+
     // Load/Unload 스택(화면별 커서 이동 등)과 독립적으로 항상 활성화되어 있어야 하는 map을 등록한다.
     // 메인 스택처럼 다른 context를 Disable시키지 않고, map을 계속 Enable 상태로 둔 채 이 mapName
     // 전용 보조 스택에만 쌓는다 — 같은 mapName으로 여러 번 걸려도(여러 PopupManager가 동시에
@@ -60,12 +68,17 @@ public class InputManager : MonoBehaviour
     {
         if (inputActions == null) return;
 
-        InputActionMap map = inputActions.FindActionMap(mapName, throwIfNotFound: true);
+        LoadOverlay(inputActions.FindActionMap(mapName, throwIfNotFound: true), bindings);
+    }
 
-        if (!_overlayStacks.TryGetValue(mapName, out Stack<InputContext> stack))
+    // inputActions 에셋에 없는, 코드에서 직접 만든 map을 등록할 때 쓴다(예: DebugMenu).
+    // 해제는 똑같이 UnloadOverlay(map.name)으로 한다.
+    public void LoadOverlay(InputActionMap map, IReadOnlyDictionary<string, Action> bindings)
+    {
+        if (!_overlayStacks.TryGetValue(map.name, out Stack<InputContext> stack))
         {
             stack = new Stack<InputContext>();
-            _overlayStacks[mapName] = stack;
+            _overlayStacks[map.name] = stack;
         }
         stack.Push(new InputContext(map, bindings));
         map.Enable();
@@ -87,9 +100,14 @@ public class InputManager : MonoBehaviour
         if (_stack.Count > 0)
             _stack.Peek().Poll();
 
+        // 콜백이 화면을 켜고 끄면 PopupManager가 그 자리에서 LoadOverlay/UnloadOverlay를 불러
+        // _overlayStacks가 바뀐다 — 순회 중 변경 예외가 나지 않게 이번 프레임 대상을 먼저 복사해둔다.
+        _overlayPollBuffer.Clear();
         foreach (Stack<InputContext> stack in _overlayStacks.Values)
             if (stack.Count > 0)
-                stack.Peek().Poll();
+                _overlayPollBuffer.Add(stack.Peek());
+        foreach (InputContext context in _overlayPollBuffer)
+            context.Poll();
     }
 
     // 특정 입력 map과, 그 map의 각 액션에 연결된 콜백들을 함께 들고 있는 stack 원소.

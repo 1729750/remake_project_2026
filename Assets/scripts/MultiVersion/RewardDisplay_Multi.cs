@@ -12,7 +12,7 @@ using UnityEngine;
 ///
 /// 1. 후보 생성
 /// 2. 후보 데이터 저장
-/// 3. RewardDisplay 생성
+/// 3. CardVisual 생성
 /// 4. 각 Display에 후보 데이터 전달
 /// 5. 좌/우 선택
 /// 6. 선택 확정
@@ -60,7 +60,7 @@ public class RewardDisplay_Multi : MonoBehaviour
 
 
     /// <summary>
-    /// 기존 RewardDisplay 프리팹.
+    /// 기존 Card 프리팹(CardVisual).
     ///
     /// 기존 싱글 버전과 같은 Prefab을 재사용할 수 있다면
     /// 멀티 전용 Prefab을 따로 만들 필요는 없다.
@@ -69,7 +69,7 @@ public class RewardDisplay_Multi : MonoBehaviour
     /// 네트워크 여부와 크게 상관없다.
     /// </summary>
     [SerializeField]
-    private GameObject rewardDisplayPrefab;
+    private GameObject cardPrefab;
 
 
     // ---------------------------------------------------------
@@ -102,7 +102,7 @@ public class RewardDisplay_Multi : MonoBehaviour
     ///
     /// 이런 식으로 1:1 대응한다.
     /// </summary>
-    private RewardDisplay[] _displays;
+    private CardVisual[] _displays;
 
 
     /// <summary>
@@ -257,7 +257,7 @@ public class RewardDisplay_Multi : MonoBehaviour
 
 
     // ---------------------------------------------------------
-    // 3. RewardDisplay 생성
+    // 3. CardVisual 생성
     // ---------------------------------------------------------
 
     /// <summary>
@@ -278,31 +278,35 @@ public class RewardDisplay_Multi : MonoBehaviour
         if (_candidates == null || _candidates.Length == 0)
             return;
 
-        if (rewardDisplayPrefab == null)
+        if (cardPrefab == null)
         {
-            rewardDisplayPrefab =
-                Resources.Load<GameObject>("Prefabs/RewardDisplay");
+            cardPrefab =
+                Resources.Load<GameObject>("Prefabs/Card");
         }
 
-        if (rewardDisplayPrefab == null)
+        if (cardPrefab == null)
         {
-            Debug.LogError("RewardDisplay prefab을 찾을 수 없습니다.");
+            Debug.LogError("Card prefab을 찾을 수 없습니다.");
             return;
         }
 
 
-        _displays = new RewardDisplay[_candidates.Length];
+        _displays = new CardVisual[_candidates.Length];
 
 
         for (int i = 0; i < _candidates.Length; i++)
         {
             GameObject obj = Instantiate(
-                rewardDisplayPrefab,
+                cardPrefab,
                 transform
             );
 
-            RewardDisplay display =
-                obj.GetComponent<RewardDisplay>();
+            CardVisual display =
+                obj.GetComponent<CardVisual>();
+
+            display.SetFace(true);
+            display.SetLayer("UI");
+            display.transform.localScale = Vector3.one * 4f;
 
             _displays[i] = display;
         }
@@ -348,7 +352,7 @@ public class RewardDisplay_Multi : MonoBehaviour
     ///     ↓
     /// _candidates
     ///     ↓
-    /// RewardDisplay.SetUpgrade()
+    /// CardVisual.SetUpgrade()
     ///     ↓
     /// EffectDisplay
     ///     ↓
@@ -369,15 +373,6 @@ public class RewardDisplay_Multi : MonoBehaviour
         {
             if (_displays[i] == null)
                 continue;
-
-            // 필요하다면 Init을 먼저 호출.
-            //
-            // 강화 후보의 경우 기존 RewardManager에서는
-            // 빈 Label로 RewardDisplay를 초기화하고
-            // SetUpgrade()를 호출한다.
-            //
-            // 실제 RewardDisplay.Init()의 정확한 시그니처에 맞춰
-            // 여기 부분은 조정한다.
 
             _displays[i].SetUpgrade(_candidates[i]);
         }
@@ -579,7 +574,7 @@ public class RewardDisplay_Multi : MonoBehaviour
             return;
 
 
-        foreach (RewardDisplay display in _displays)
+        foreach (CardVisual display in _displays)
         {
             if (display != null)
                 Destroy(display.gameObject);
@@ -727,7 +722,7 @@ public class RewardDisplay_Multi : MonoBehaviour
 
     [Client가 가져갈 것]
 
-    - RewardDisplay Instantiate
+    - CardVisual Instantiate
     - EffectDisplay
     - Highlight
     - 좌 / 우 커서

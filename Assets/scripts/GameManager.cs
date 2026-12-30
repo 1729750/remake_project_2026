@@ -40,6 +40,10 @@ public class GameManager : MonoBehaviour
     // BattleManager.NotifyDefeat가 승리 판정을 GameOver(패배)와 같은 화면으로 보낼지 정하는 데 쓰인다.
     public bool IsBossBattle { get; private set; }
 
+    // 마지막으로 전투를 시작한 상대. 디버그 메뉴의 "전투 시작"이 같은 상대로 다시 싸울 때 쓴다.
+    private CharacterData _lastEnemy;
+    private bool _lastEnemyWasBoss;
+
     // MonoBehaviour가 아닌 순수 C# 클래스라 그냥 인스턴스를 들고 있는다.
     private readonly CharacterScaler characterScaler = new CharacterScaler();
 
@@ -181,10 +185,15 @@ public class GameManager : MonoBehaviour
         // 로드했을 때는 그 트리거가 없어 첫 전투 전까지 계속 무음이었다 — 여기서 시작해준다.
         SoundManager.Instance?.Play(BgmName.Menu);
         ShowEnemySelection();
+
+        if (DebugMenu.Available)
+            gameObject.AddComponent<DebugMenu>();
     }
 
     public void StartBattle(CharacterData enemyData)
     {
+        _lastEnemy = enemyData;
+        _lastEnemyWasBoss = IsBossBattle;
         SetGameState(GameState.Battle);
         PlayerInputManager.Instance.Unload();
         battleManager.StartBattle(PlayerManager.Instance.GetCharacterData(), enemyData);
@@ -230,6 +239,66 @@ public class GameManager : MonoBehaviour
         mapManager.Init();
         PlayerManager.Instance.Init();
         TransitionManager.Instance?.Init();
+    }
+
+    // ---------- 디버그 메뉴(DebugMenu) 전용 진입점 ----------
+    // 지금 어떤 화면이든 남은 것을 정리한 뒤, 정상 플레이와 똑같은 전환 함수를 그대로 부른다.
+
+    public void DebugSelectEnemy()
+    {
+        DebugAbortCurrentScreen();
+        SetGameState(GameState.StartScreen);
+        SoundManager.Instance?.Play(BgmName.Menu);
+        ShowEnemySelection();
+    }
+
+    // 마지막으로 싸운 상대와 다시 전투를 시작한다. 이번 런에서 아직 상대를 고른 적이 없으면 아무것도 하지 않는다.
+    public void DebugStartBattle()
+    {
+        if (_lastEnemy == null)
+        {
+            Debug.LogWarning("[DebugMenu] 아직 선택한 적이 없어 전투를 시작할 수 없습니다.");
+            return;
+        }
+
+        DebugAbortCurrentScreen();
+        SetGameState(GameState.StartScreen);
+        // 그 사이 ShowEnemySelection이 다음 전투 기준으로 바꿔놨을 수 있어 그 상대의 값으로 되돌린다.
+        IsBossBattle = _lastEnemyWasBoss;
+        StartBattle(_lastEnemy);
+    }
+
+    // 보상 화면은 전투 화면 위에 얹히는 패널이라, 다른 셋과 달리 StartScreen을 거쳐 화면을 비우지 않고
+    // 지금 화면 위에 그대로 띄운다. 전투 화면이 아닌 곳에서 부르면 그 화면이 뒤에 남는다(아직 처리하지 않음).
+    public void DebugShowReward()
+    {
+        DebugAbortCurrentScreen();
+        SoundManager.Instance?.Play(BgmName.Menu);
+        EndBattle();
+    }
+
+    public void DebugGameWin()
+    {
+        DebugAbortCurrentScreen();
+        SetGameState(GameState.StartScreen);
+        GameWin();
+    }
+
+    public void DebugGameOver()
+    {
+        DebugAbortCurrentScreen();
+        SetGameState(GameState.StartScreen);
+        GameOver();
+    }
+
+    // 진행 중이던 전투/보상/덱 보기와 그 입력 context, BGM을 정리한다. 화면 on/off는 건드리지 않는다.
+    private void DebugAbortCurrentScreen()
+    {
+        PlayerInputManager.Instance.UnloadAll();
+        SoundManager.Instance?.StopBgm();
+        battleManager.FinishBattle();
+        rewardManager.ResetScreen();
+        if (playerDeckPanel != null) playerDeckPanel.gameObject.SetActive(false);
     }
 
     // RewardManager가 카드 획득을 확정할 때 부르는, PlayerManager 덱을 직접 건드리는 지점.
