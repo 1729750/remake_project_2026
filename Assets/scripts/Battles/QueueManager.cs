@@ -84,6 +84,7 @@ public class QueueManager
     }
 
     public CardInstance[] GetQueue() => _queue;
+    public GameObject GetCardObject(int index) => (index >= 0 && index < _cardObjects.Length) ? _cardObjects[index] : null;
     public Transform GetSlot(int index) => (_slots != null && index >= 0 && index < _slots.Length) ? _slots[index] : null;
 
     public bool HasFreeSlot()

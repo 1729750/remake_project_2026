@@ -54,12 +54,21 @@ public class CharacterManager: MonoBehaviour
     
     private int tickSpeed=1;
 
+    // 튜토리얼이 "지금 이 행동만 허용"을 걸 때 쓴다. 지정돼 있으면 SelectCard는 이 함수가 true를 돌려준
+    // 인덱스(0~3, RedrawAction, DefenseAction)만 처리한다. 키보드/마우스 모두 SelectCard를 거친다.
+    public Func<int, bool> ActionFilter { get; set; }
+    // SelectCard로 행동이 실제로 이루어졌을 때(예약만 된 경우 제외) 그 인덱스를 알린다.
+    public event Action<int> ActionPerformed;
+
+    private bool _shuffleDeck = true;
+
     public void ChangeTickSpeed(int delta)
     {
         tickSpeed += delta;
     }
-    public void CharacterInit(CardDefinition[] deck, int maxHealth, EnemyAIBehavior enemyAI = null)
+    public void CharacterInit(CardDefinition[] deck, int maxHealth, EnemyAIBehavior enemyAI = null, bool shuffleDeck = true)
     {
+        _shuffleDeck = shuffleDeck;
         _maxHealth=maxHealth;
         startDeck = deck;
         _isGuard = false;
@@ -96,6 +105,7 @@ public class CharacterManager: MonoBehaviour
 
     private void ShuffleDeck()
     {
+        if (!_shuffleDeck) return;
         for (int i = _deck.Count - 1; i > 0; i--)
         {
             int j = UnityEngine.Random.Range(0, i + 1);
@@ -188,14 +198,15 @@ public class CharacterManager: MonoBehaviour
     }
 
     // ReDraw: 손패 전부를 덱에 되돌리고 셔플 후 다시 채운다
-    private void Redraw()
+    private bool Redraw()
     {
-        if (_cost == 0) return;
+        if (_cost == 0) return false;
         _cost--;
         _handManager.ReturnHandToDeck();
         ShuffleDeck();
         _handManager.FillHand();
         Debug.Log($"[{gameObject.name}] Redrew hand");
+        return true;
     }
 
     // defenseIndicator: Defense 액션이 선택되면 defenseIndicatorRestPosition[1]로,
@@ -246,20 +257,23 @@ public class CharacterManager: MonoBehaviour
     public void SelectCard(int index)
     {
         if (BattleManager.Instance == null || BattleManager.Instance.CurrentState != BattleState.Turn) return;
+        if (ActionFilter != null && !ActionFilter(index)) return;
         if (index == RedrawAction || index == DefenseAction)
         {
             _specialAction = index;
             _handManager.UnselectCard();
             Debug.Log($"[{gameObject.name}] Selected action: {(index == RedrawAction ? "ReDraw" : "Defense")}");
+            bool performed = true;
             if (index == RedrawAction)
             {
-                Redraw();
+                performed = Redraw();
             }
             else if (index == DefenseAction)
             {
                 _isGuard = !_isGuard;
             }
             SetDefenseIndicatorActive(_isGuard);
+            if (performed) ActionPerformed?.Invoke(index);
             return;
         }
 
@@ -274,6 +288,7 @@ public class CharacterManager: MonoBehaviour
         {
             // 지금 바로 낼 수 있었으면(코스트/큐 여유 있음) select를 거치지 않고 곧장 사용된다.
             Debug.Log($"[{gameObject.name}] Used card: {cardName}");
+            ActionPerformed?.Invoke(index);
         }
         else
         {
@@ -289,7 +304,7 @@ public class CharacterManager: MonoBehaviour
     private void UpdateAi()
     {
         if (BattleManager.Instance == null || BattleManager.Instance.CurrentState != BattleState.Turn) return;
-        if (enemyAI == null) return;
+        if (enemyAI == null || BattleManager.Instance.IsPaused) return;
 
         BattleSnapshot snapshot = BattleManager.Instance.BuildSnapshot(this);
         ApplyAiAction(enemyAI.Decide(snapshot));
@@ -592,6 +607,17 @@ public class CharacterManager: MonoBehaviour
         UpdateDefenseDisplay();
         return true;
     }
+
+    // 화면 요소의 위치를 읽기 위한 접근자(튜토리얼 하이라이트용). 카드 오브젝트는 풀에서 재사용되므로
+    // 받은 쪽은 저장해두지 말고 매번 슬롯 번호로 다시 조회해야 한다.
+    public Transform GetHpAnchor() => hpBar != null ? hpBar.parent : null;
+    public Transform GetCostAnchor() => costText != null ? costText.transform.parent : null;
+    public Transform GetDefenseAnchor() => defenseText != null ? defenseText.transform.parent : null;
+    public Transform GetEffectListAnchor() => effectList;
+    public GameObject GetHandCardObject(int index) => _handManager?.GetCardObject(index);
+    public Transform GetHandSlot(int index) => _handManager?.GetSlot(index);
+    public GameObject GetQueueCardObject(int index) => _queueManager?.GetCardObject(index);
+    public Transform GetQueueSlot(int index) => _queueManager?.GetSlot(index);
 
     public CardInstance[] GetQueue() => _queueManager.GetQueue();
     public CardInstance[] GetHand() => _handManager.GetHand();

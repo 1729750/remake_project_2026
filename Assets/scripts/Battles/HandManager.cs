@@ -184,6 +184,8 @@ public class HandManager
     }
 
     public CardInstance[] GetHand() => _hand;
+    public GameObject GetCardObject(int index) => (index >= 0 && index < _cardObjects.Length) ? _cardObjects[index] : null;
+    public Transform GetSlot(int index) => (_slots != null && index >= 0 && index < _slots.Length) ? _slots[index] : null;
     public CardInstance GetSelectedCard() => (_selectedIndex >= 0 && _selectedIndex < HandSize) ? _hand[_selectedIndex] : null;
 
     // 현재 select된 카드를 사용한다. 선택된 게 없으면(index -1) 아래에서 그냥 실패한다.

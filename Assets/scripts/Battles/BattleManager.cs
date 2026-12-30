@@ -50,6 +50,19 @@ public class BattleManager:MonoBehaviour
 
     public BattleState CurrentState { get; private set; }
 
+    // true인 동안 턴 타이머/시작 카운트다운과 적 AI 판단이 멈춘다. Time.timeScale과 달리 카드 이동 같은
+    // 연출과 플레이어의 카드 사용은 그대로 동작한다(튜토리얼이 "멈춘 채 이 카드를 내라"를 시킬 때 필요).
+    public bool IsPaused { get; private set; }
+    public void SetPaused(bool paused) => IsPaused = paused;
+
+    // 지정하면 승패가 났을 때 보상/게임오버 화면으로 넘어가는 대신 이 함수에 패배한 쪽을 넘긴다(튜토리얼용).
+    public System.Action<CharacterManager> DefeatHandler { get; set; }
+
+    public CharacterManager GetPlayer() => playerCharacterManager;
+    public CharacterManager GetEnemy() => enemyCharacterManager;
+    public Transform GetTurnDisplayAnchor() => turnText != null ? turnText.transform.parent : null;
+    public Transform GetScaleAnchor() => scaleArea;
+
     private void Awake()
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
@@ -96,12 +109,14 @@ public class BattleManager:MonoBehaviour
             scaleEffectMaxWidthRatio);
     }
 
-    public void StartBattle(CharacterData playerData, CharacterData enemyData)
+    // shuffleDecks가 false면 양쪽 모두 덱에 적힌 순서 그대로 카드를 뽑는다.
+    public void StartBattle(CharacterData playerData, CharacterData enemyData, bool shuffleDecks = true)
     {
+        IsPaused = false;
         AddDumpEffect.ResetTracking();
         EnemyAIBehavior enemyAI = enemyData.GetEnemyAI() != null ? enemyData.GetEnemyAI() : defaultEnemyAI;
-        playerCharacterManager.CharacterInit(UnpackCardCollection(playerData.GetDeck()).ToArray(), playerData.GetMaxHealth());
-        enemyCharacterManager.CharacterInit(UnpackCardCollection(enemyData.GetDeck()).ToArray(), enemyData.GetMaxHealth(), enemyAI);
+        playerCharacterManager.CharacterInit(UnpackCardCollection(playerData.GetDeck()).ToArray(), playerData.GetMaxHealth(), null, shuffleDecks);
+        enemyCharacterManager.CharacterInit(UnpackCardCollection(enemyData.GetDeck()).ToArray(), enemyData.GetMaxHealth(), enemyAI, shuffleDecks);
 
         _turnManager.Reset();
         _startElapsed = 0f;
@@ -138,6 +153,8 @@ public class BattleManager:MonoBehaviour
     public void Tick(float deltaTime)
     {
         _turnScaleDisplay?.Refresh(playerCharacterManager, enemyCharacterManager, deltaTime);
+
+        if (IsPaused) return;
 
         if (CurrentState == BattleState.BattleStarting)
         {
@@ -256,6 +273,11 @@ public class BattleManager:MonoBehaviour
             // battleBGM은 전투가 끝나는 이 시점부터 다음 BattleStart(OnBattleStarted가 다시
             // BgmName.BattleBGM을 틀 때)까지 나오지 않아야 하므로 여기서 완전히 멈춘다.
             SoundManager.Instance?.StopBgm();
+            if (DefeatHandler != null)
+            {
+                DefeatHandler(loser);
+                return;
+            }
             if (loser == playerCharacterManager)
             {
                 GameManager.Instance.GameOver();

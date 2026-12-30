@@ -23,13 +23,12 @@ public class MainMenuManager : MonoBehaviour
     [Header("Scene")]
     [SerializeField] private string startSceneName;
     [SerializeField] private string battleSceneName;
-    [SerializeField] private string tutorialSceneName = "Tutorial";
 
     [Header("Panels")]
     [SerializeField] private GameObject settingsPanel;
 
     [Header("Menu Items")]
-    [Tooltip("0 시작 / 1 대전모드 / 2 설정 / 3 종료하기")]
+    [Tooltip("0 튜토리얼 / 1 시작 / 2 대전모드 / 3 설정 / 4 종료하기")]
     [SerializeField] private MenuItem[] menuItems;
 
     private int currentIndex = 0;
@@ -86,8 +85,7 @@ public class MainMenuManager : MonoBehaviour
             {
                 { "Left", OnInputLeft },
                 { "Right", OnInputRight },
-                { "Select", OnInputSelect },
-                { "Tutorial", OnInputTutorial }
+                { "Select", OnInputSelect }
             };
 
         _inputContext = PlayerInputManager.Instance.Load("Select", bindings);
@@ -238,22 +236,6 @@ public class MainMenuManager : MonoBehaviour
 
 
     // ============================================
-    // [추가 - Input System]
-    // Select / Tutorial(T) 입력 — 메뉴 선택과 무관하게 항상 튜토리얼로 진입한다.
-    // ============================================
-
-    private void OnInputTutorial()
-    {
-        if (settingsPanel != null &&
-            settingsPanel.activeSelf)
-            return;
-
-        if (!string.IsNullOrEmpty(tutorialSceneName))
-            SceneManager.LoadScene(tutorialSceneName);
-    }
-
-
-    // ============================================
     // 아래부터 기존 메뉴 로직 그대로
     // ============================================
 
@@ -337,21 +319,31 @@ public class MainMenuManager : MonoBehaviour
         switch (currentIndex)
         {
             case 0:
-                OnClickStart();
+                OnClickTutorial();
                 break;
 
             case 1:
-                OnClickBattle();
+                OnClickStart();
                 break;
 
             case 2:
-                OnClickSettings();
+                OnClickBattle();
                 break;
 
             case 3:
+                OnClickSettings();
+                break;
+
+            case 4:
                 OnClickOut();
                 break;
         }
+    }
+
+
+    public void OnClickTutorial()
+    {
+        TutorialSession.Launch();
     }
 
 

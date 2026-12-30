@@ -181,6 +181,15 @@ public class GameManager : MonoBehaviour
         _currentState = GameState.StartScreen;
         GameStart();
         fadeIn?.Play();
+
+        // 튜토리얼로 들어왔으면 적 선택을 건너뛰고 전용 덱/적으로 바로 전투를 시작한다.
+        if (TutorialSession.ConsumeRequest())
+        {
+            SetGameState(GameState.Battle);
+            TutorialDirector.Launch(battleManager, TutorialSession.LoadSequence());
+            return;
+        }
+
         // 승리 후에는 BattleManager.NotifyDefeat가 Menu BGM을 다시 틀어주지만, 씬을 처음
         // 로드했을 때는 그 트리거가 없어 첫 전투 전까지 계속 무음이었다 — 여기서 시작해준다.
         SoundManager.Instance?.Play(BgmName.Menu);

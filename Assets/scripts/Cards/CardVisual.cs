@@ -162,6 +162,11 @@ public class CardVisual : MonoBehaviour
     // 포인터 판정 영역(PointerTarget.Attach의 area). 카드 앞면 배경 = 카드 전체 크기다.
     public SpriteRenderer GetBackgroundRenderer() => _background;
 
+    // 카드 안의 코스트/쿨다운/효과 영역(튜토리얼 하이라이트용).
+    public Transform GetCostAnchor() => _costText.transform.parent;
+    public Transform GetCooldownAnchor() => _cooltimeText.transform.parent;
+    public Transform GetEffectAnchor() => _effectArea;
+
     // 자식에 있는 모든 Renderer(SpriteRenderer, TextMeshPro 내부 MeshRenderer 등)의 sortingLayer를
     // 한 번에 옮긴다. 자주 호출되는 경로가 아니라 필드별로 캐싱하지 않고 그때그때 순회한다.
     public void SetLayer(string sortingLayerName)
