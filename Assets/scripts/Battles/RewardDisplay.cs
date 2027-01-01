@@ -10,6 +10,7 @@ public class RewardDisplay : MonoBehaviour
     private SpriteRenderer _rewardSprite;
     private GameObject _highlight;
     private TMP_Text _rewardText;
+    private HighlightScaler _highlightScaler;
 
     private void Awake()
     {
@@ -17,6 +18,7 @@ public class RewardDisplay : MonoBehaviour
         _highlight = transform.Find("RewardSprite/HighLight").gameObject;
         _highlight.SetActive(false);
         _rewardText = transform.Find("RewardText").GetComponent<TMP_Text>();
+        _highlightScaler = HighlightScaler.Attach(gameObject);
     }
 
     // 포인터 판정 영역(PointerTarget.Attach의 area) 겸 가로 배치 간격의 기준 크기.
@@ -28,5 +30,9 @@ public class RewardDisplay : MonoBehaviour
         _rewardSprite.sprite = rewardSprite;
     }
 
-    public void SetSelected(bool selected) => _highlight.SetActive(selected);
+    public void SetSelected(bool selected)
+    {
+        _highlight.SetActive(selected);
+        _highlightScaler.SetHighlighted(selected);
+    }
 }

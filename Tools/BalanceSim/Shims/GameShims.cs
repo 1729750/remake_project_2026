@@ -14,6 +14,10 @@ public class CardVisual
     public void SetLayer(string sortingLayerName) { }
     public void SetSize(Vector2 size) { }
     public void MoveTo(Vector3 position, float duration = 0.3f) { }
+    public void PlayShake() { }
+    public void PlayPulse() { }
+    public void StopMotion() { }
+    public void StrikeTo(Vector3 targetPosition, System.Action onArrived) { }
     public Vector2 GetBackgroundSize() => Vector2.zero;
     public SpriteRenderer GetBackgroundRenderer() => null;
     public void ResetForReuse() { }

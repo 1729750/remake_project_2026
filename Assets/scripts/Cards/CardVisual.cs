@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
@@ -20,6 +21,10 @@ public class CardVisual : MonoBehaviour
     // 순서) 모두 채워야 한다(예전 Mix 몫으로 쓰던 3번째 슬롯이 있다면 더 이상 읽히지 않는다).
     [SerializeField] private Sprite[] cardTypeBackgrounds;
     private Coroutine _moveCoroutine;
+    private HighlightScaler _highlightScaler;
+    private CardMotion _motion;
+    // 공격 발동 시 HP 라인까지 날아가는 시간(초).
+    [SerializeField] private float strikeDuration = 0.12f;
     private readonly List<EffectDisplay> _effectDisplays = new List<EffectDisplay>();
 
     // SetLayer("UI")로 표시된 카드가 select된 동안에만 effect 팝업을 띄우기 위한 상태.
@@ -40,7 +45,9 @@ public class CardVisual : MonoBehaviour
 
     private void Awake()
     {
+        _highlightScaler    = HighlightScaler.Attach(gameObject);
         _front              = transform.Find("Front").gameObject;
+        _motion             = CardMotion.Attach(gameObject, _front.transform);
         _back               = transform.Find("Back").gameObject;
         _background         = transform.Find("Front/background").GetComponent<SpriteRenderer>();
         _sprite             = transform.Find("Front/sprite").GetComponent<SpriteRenderer>();
@@ -67,6 +74,7 @@ public class CardVisual : MonoBehaviour
             StopCoroutine(_moveCoroutine);
             _moveCoroutine = null;
         }
+        _motion.Stop();
         SetSelected(false);
     }
 
@@ -75,6 +83,7 @@ public class CardVisual : MonoBehaviour
         _selectHighlight.SetActive(selected);
         _selected = selected;
         RefreshPopupVisibility();
+        RefreshHighlightScale();
     }
 
     public void SetFace(bool front)
@@ -157,7 +166,8 @@ public class CardVisual : MonoBehaviour
         }
     }
 
-    public Vector2 GetBackgroundSize() => _background.bounds.size;
+    // highlight로 커진 만큼은 뺀 원래 크기 — 배치 계산이 선택 여부나 애니메이션 진행도에 흔들리지 않게 한다.
+    public Vector2 GetBackgroundSize() => _background.bounds.size / _highlightScaler.Factor;
 
     // 포인터 판정 영역(PointerTarget.Attach의 area). 카드 앞면 배경 = 카드 전체 크기다.
     public SpriteRenderer GetBackgroundRenderer() => _background;
@@ -173,6 +183,7 @@ public class CardVisual : MonoBehaviour
     {
         _popupTrigger = sortingLayerName == "UI";
         RefreshPopupVisibility();
+        RefreshHighlightScale();
 
         int sortingLayerID = SortingLayer.NameToID(sortingLayerName);
         foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
@@ -186,10 +197,14 @@ public class CardVisual : MonoBehaviour
         _popupManager?.Show(_popupTrigger && _selected ? _pendingEffectTypes : null);
     }
 
+    // 팝업과 같은 조건: UI 레이어 카드(보상/덱 화면)만 select된 동안 커진다. 전투 중 손패/큐 카드는
+    // SetLayer("UI")를 부르지 않으므로 select되어도 크기가 그대로다.
+    private void RefreshHighlightScale() => _highlightScaler.SetHighlighted(_popupTrigger && _selected);
+
     // 카드 배경(SpriteRenderer)의 월드 크기가 targetSize가 되도록 균등하지 않게(가로/세로 개별) 스케일한다.
     public void SetSize(Vector2 targetSize)
     {
-        Vector2 currentSize = _background.bounds.size;
+        Vector2 currentSize = GetBackgroundSize();
         if (currentSize.x == 0f || currentSize.y == 0f) return;
 
         transform.localScale = new Vector3(
@@ -204,6 +219,47 @@ public class CardVisual : MonoBehaviour
         if (_moveCoroutine != null)
             StopCoroutine(_moveCoroutine);
         _moveCoroutine = StartCoroutine(MoveRoutine(targetPosition, duration));
+    }
+
+    // 큐에서 기다리는 동안의 연출(CardMotion 참고).
+    public void PlayShake() => _motion.Shake();
+    public void PlayPulse() => _motion.Pulse();
+    public void StopMotion() => _motion.Stop();
+
+    // 공격 카드 발동 연출: targetPosition까지 일정한 속도로 빠르게 날아간 뒤 onArrived를 부른다.
+    public void StrikeTo(Vector3 targetPosition, Action onArrived)
+    {
+        _motion.Stop();
+        if (_moveCoroutine != null)
+            StopCoroutine(_moveCoroutine);
+        _moveCoroutine = null;
+
+        if (!isActiveAndEnabled)
+        {
+            onArrived?.Invoke();
+            return;
+        }
+        _moveCoroutine = StartCoroutine(StrikeRoutine(targetPosition, onArrived));
+    }
+
+    private IEnumerator StrikeRoutine(Vector3 targetPosition, Action onArrived)
+    {
+        Vector3 startPosition = transform.position;
+        float elapsed = 0f;
+
+        // 발동은 턴 종료 프레임 안에서 시작되므로 다음 프레임부터 움직인다.
+        while (elapsed < strikeDuration)
+        {
+            yield return null;
+            elapsed += Time.deltaTime;
+            transform.position = Vector3.Lerp(startPosition, targetPosition, elapsed / strikeDuration);
+        }
+
+        transform.position = targetPosition;
+        // 도착한 모습이 한 번은 그려진 뒤에 사라지게 한다.
+        yield return null;
+        _moveCoroutine = null;
+        onArrived?.Invoke();
     }
 
     private IEnumerator MoveRoutine(Vector3 targetPosition, float duration)

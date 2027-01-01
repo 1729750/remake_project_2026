@@ -65,6 +65,8 @@ public class CharacterManager: MonoBehaviour
     public void ChangeTickSpeed(int delta)
     {
         tickSpeed += delta;
+        // 틱 속도가 바뀌면 이번 턴 종료에 발동할 공격 카드도 달라진다.
+        _queueManager?.RefreshMotions(tickSpeed);
     }
     public void CharacterInit(CardDefinition[] deck, int maxHealth, EnemyAIBehavior enemyAI = null, bool shuffleDeck = true)
     {
@@ -74,6 +76,10 @@ public class CharacterManager: MonoBehaviour
         _isGuard = false;
         tickSpeed=1;
         this.enemyAI = enemyAI;
+        // 이전 전투 화면이 발동 연출(QueueManager.StrikeCardVisual) 도중에 꺼졌다면 그 카드가 풀에 반납되지
+        // 못하고 남아 있을 수 있으므로, 손패/큐를 비운 뒤 풀 전체를 회수한다.
+        ClearHandAndQueue();
+        _cardPool.ReleaseAll();
         Clear();
 
         //덱 생성
@@ -195,6 +201,7 @@ public class CharacterManager: MonoBehaviour
         _specialAction = 0;
         // 매 턴 종료마다 손패 카드들의 비용/효과 표시를 이번 턴에 바뀐 버프 상태에 맞게 다시 계산한다.
         _handManager.RefreshHandDisplay();
+        _queueManager.RefreshMotions(tickSpeed);
     }
 
     // ReDraw: 손패 전부를 덱에 되돌리고 셔플 후 다시 채운다
@@ -409,7 +416,7 @@ public class CharacterManager: MonoBehaviour
             _cardPool = new GameObjectPool(Resources.Load<GameObject>("Prefabs/Card"), deckRoot);
         }
 
-        _queueManager = new QueueManager(queueRoots, _cardPool);
+        _queueManager = new QueueManager(queueRoots, _cardPool, GetHpAnchor());
         _handManager = new HandManager(this, handsRoot, isHandVisualized, handPopupManager, _cardPool);
 
         Clear();
@@ -601,6 +608,7 @@ public class CharacterManager: MonoBehaviour
 
         card.Use();
         card.EnterQueue(this);
+        _queueManager.RefreshMotions(tickSpeed);
 
         _cost -= card.GetCost();
         UpdateCostDisplay();

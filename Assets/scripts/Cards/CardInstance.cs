@@ -85,6 +85,16 @@ public class CardInstance
         if (_visual != null) _visual.MoveTo(targetPosition, duration);
     }
 
+    // 큐에 있는 동안의 대기 연출. 스킬(Continuous)은 계속 맥동하고, 공격(Instant)은 다음 턴 종료에
+    // 발동될 때(firesNextTurnEnd)만 흔들린다.
+    public void UpdateQueueMotion(bool firesNextTurnEnd)
+    {
+        if (_visual == null) return;
+        if (IsContinuousCard()) _visual.PlayPulse();
+        else if (firesNextTurnEnd) _visual.PlayShake();
+        else _visual.StopMotion();
+    }
+
     public Vector2 GetBackgroundSize() => _visual != null ? _visual.GetBackgroundSize() : Vector2.zero;
 
     private void RefreshInstance()
